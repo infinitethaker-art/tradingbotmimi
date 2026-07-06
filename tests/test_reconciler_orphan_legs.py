@@ -76,9 +76,13 @@ def _insert_filled_entry_order(order_id, symbol):
 
 
 def _run(positions, orders):
-    # Never hit Telegram during tests
+    # Never hit Telegram during tests; restore so later tests see the real alert
+    orig_alert = tg.alert_reconciliation_mismatch
     tg.alert_reconciliation_mismatch = lambda *a, **k: None
-    return reconciler.run(FakeClient(positions, orders))
+    try:
+        return reconciler.run(FakeClient(positions, orders))
+    finally:
+        tg.alert_reconciliation_mismatch = orig_alert
 
 
 # ── Tests ───────────────────────────────────────────────────────────────────

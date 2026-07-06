@@ -41,9 +41,13 @@ class _FakeClient:
 def test_reconciler_suppresses_alert_when_send_alert_false():
     """With send_alert=False the reconciler must NOT call the Telegram alert."""
     calls = []
+    orig_alert = tg.alert_reconciliation_mismatch
     tg.alert_reconciliation_mismatch = lambda *a, **k: calls.append(a)
-    # phantom position -> would normally alert
-    result = reconciler.run(_FakeClient(positions=[_FakePos("NVDA", 1)]), send_alert=False)
+    try:
+        # phantom position -> would normally alert
+        result = reconciler.run(_FakeClient(positions=[_FakePos("NVDA", 1)]), send_alert=False)
+    finally:
+        tg.alert_reconciliation_mismatch = orig_alert
     assert result.status == ReconcileStatus.HALT, result.status
     assert calls == [], f"expected no Telegram alerts, got {len(calls)}"
 
@@ -51,8 +55,12 @@ def test_reconciler_suppresses_alert_when_send_alert_false():
 def test_reconciler_sends_alert_by_default():
     """Default behaviour (send_alert=True) still alerts — unchanged for callers."""
     calls = []
+    orig_alert = tg.alert_reconciliation_mismatch
     tg.alert_reconciliation_mismatch = lambda *a, **k: calls.append(a)
-    result = reconciler.run(_FakeClient(positions=[_FakePos("NVDA", 1)]))
+    try:
+        result = reconciler.run(_FakeClient(positions=[_FakePos("NVDA", 1)]))
+    finally:
+        tg.alert_reconciliation_mismatch = orig_alert
     assert result.status == ReconcileStatus.HALT
     assert len(calls) >= 1, "expected at least one Telegram alert by default"
 
@@ -78,13 +86,20 @@ def test_reconcile_until_safe_retries_then_proceeds_alerting_once():
         send_alert_flags.append(send_alert)
         return seq[len(send_alert_flags) - 1]
 
+    # loop_b_mod.reconciler IS tools.execution.reconciler — patching .run patches
+    # it for every other test in the session, so it must be restored.
+    orig_run = loop_b_mod.reconciler.run
+    orig_send_raw = tg.send_raw
     loop_b_mod.reconciler.run = fake_run
     tg.send_raw = lambda *a, **k: None
+    try:
+        lb = LoopB(risk_state=None, position_tracker=None, intent_queue=None)
+        lb._trading_client = _FakeClient()
 
-    lb = LoopB(risk_state=None, position_tracker=None, intent_queue=None)
-    lb._trading_client = _FakeClient()
-
-    result = lb._reconcile_until_safe()
+        result = lb._reconcile_until_safe()
+    finally:
+        loop_b_mod.reconciler.run = orig_run
+        tg.send_raw = orig_send_raw
 
     assert result is not None and result.status == ReconcileStatus.CLEAN, result
     assert len(send_alert_flags) == 3, f"expected 3 reconcile attempts, got {len(send_alert_flags)}"
@@ -100,16 +115,21 @@ def test_reconcile_until_safe_returns_none_when_stopped():
 
     loop_b_mod.RECONCILE_RETRY_BASE_SEC = 0.0
     loop_b_mod.RECONCILE_RETRY_MAX_SEC = 0.0
+    orig_run = loop_b_mod.reconciler.run
+    orig_send_raw = tg.send_raw
     loop_b_mod.reconciler.run = lambda client, send_alert=True: ReconcileResult(
         ReconcileStatus.HALT, ["mismatch"]
     )
     tg.send_raw = lambda *a, **k: None
+    try:
+        lb = LoopB(risk_state=None, position_tracker=None, intent_queue=None)
+        lb._trading_client = _FakeClient()
+        lb._stop_event.set()  # already stopped
 
-    lb = LoopB(risk_state=None, position_tracker=None, intent_queue=None)
-    lb._trading_client = _FakeClient()
-    lb._stop_event.set()  # already stopped
-
-    result = lb._reconcile_until_safe()
+        result = lb._reconcile_until_safe()
+    finally:
+        loop_b_mod.reconciler.run = orig_run
+        tg.send_raw = orig_send_raw
     assert result is None, f"expected None when stopped, got {result}"
 
 
