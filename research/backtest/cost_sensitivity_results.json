@@ -1,5 +1,5 @@
 {
-  "run_date": "2026-05-29T23:34:54.714220",
+  "run_date": "2026-06-20T15:53:31.378145",
   "symbol": "SPY",
   "feed": "iex",
   "config": {
@@ -19,59 +19,60 @@
     "2026-02",
     "2026-03",
     "2026-04",
-    "2026-05"
+    "2026-05",
+    "2026-06"
   ],
   "commission": "0 (Alpaca equities)",
   "slippage_sweep_bps_per_side": {
     "0.0": {
-      "n": 74,
-      "win_pct": 48.6,
-      "avg_R": 0.0297,
-      "sharpe": 0.223,
-      "total_ret_pct": 4.47,
+      "n": 78,
+      "win_pct": 47.4,
+      "avg_R": 0.024,
+      "sharpe": 0.177,
+      "total_ret_pct": 3.78,
       "max_dd_pct": -1.37
     },
     "1.0": {
-      "n": 74,
-      "win_pct": 47.3,
-      "avg_R": 0.0197,
-      "sharpe": 0.148,
-      "total_ret_pct": 2.94,
+      "n": 78,
+      "win_pct": 46.2,
+      "avg_R": 0.014,
+      "sharpe": 0.103,
+      "total_ret_pct": 2.17,
       "max_dd_pct": -1.47
     },
     "2.0": {
-      "n": 74,
-      "win_pct": 45.9,
-      "avg_R": 0.0097,
-      "sharpe": 0.073,
-      "total_ret_pct": 1.42,
+      "n": 78,
+      "win_pct": 44.9,
+      "avg_R": 0.004,
+      "sharpe": 0.029,
+      "total_ret_pct": 0.59,
       "max_dd_pct": -1.57
     },
     "5.0": {
-      "n": 74,
-      "win_pct": 39.2,
-      "avg_R": -0.0203,
-      "sharpe": -0.152,
-      "total_ret_pct": -2.98,
+      "n": 78,
+      "win_pct": 38.5,
+      "avg_R": -0.026,
+      "sharpe": -0.192,
+      "total_ret_pct": -4.01,
       "max_dd_pct": -4.32
     }
   },
-  "breakeven_bps_per_side": 2.97,
+  "breakeven_bps_per_side": 2.4,
   "buy_and_hold_oos": {
-    "total_ret_pct": 22.62,
+    "total_ret_pct": 21.41,
     "max_dd_pct": -9.26
   },
   "random_entry": {
     "cost_bps_per_side": 2.0,
     "n_sims": 500,
-    "mean_trades": 66,
-    "totRet_mean": -1.57,
-    "totRet_p10": -4.42,
-    "totRet_p50": -1.52,
-    "totRet_p90": 1.34,
-    "strategy_totRet": 1.42,
-    "strategy_avgR": 0.0097,
-    "strategy_sharpe": 0.073,
-    "strategy_pctile_vs_random": 90.2
+    "mean_trades": 70,
+    "totRet_mean": -2.12,
+    "totRet_p10": -5.48,
+    "totRet_p50": -2.12,
+    "totRet_p90": 1.26,
+    "strategy_totRet": 0.59,
+    "strategy_avgR": 0.004,
+    "strategy_sharpe": 0.029,
+    "strategy_pctile_vs_random": 84.0
   }
 }

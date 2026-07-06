@@ -1,5 +1,5 @@
 {
-  "run_date": "2026-05-30T00:13:09.320921",
+  "run_date": "2026-06-20T15:52:02.820321",
   "feed": "iex",
   "config": {
     "min_rel_vol": 1.1,
@@ -8,144 +8,151 @@
   "commission": "0 (Alpaca equities)",
   "symbols": {
     "SPY": {
-      "price": 755.95,
-      "n_folds": 11,
-      "oos_trades": 74,
+      "price": 748.46,
+      "n_folds": 12,
+      "oos_trades": 78,
       "penny_bps": 0.13,
       "live_spread_bps": null,
       "gross": {
-        "n": 74,
-        "win_pct": 48.6,
-        "avg_R": 0.0297,
-        "sharpe": 0.223,
-        "total_ret_pct": 4.47,
+        "n": 78,
+        "win_pct": 47.4,
+        "avg_R": 0.024,
+        "sharpe": 0.177,
+        "total_ret_pct": 3.78,
         "max_dd_pct": -1.37
       },
       "net_penny": {
-        "n": 74,
-        "win_pct": 48.6,
-        "avg_R": 0.0291,
-        "sharpe": 0.218,
-        "total_ret_pct": 4.37,
+        "n": 78,
+        "win_pct": 47.4,
+        "avg_R": 0.0233,
+        "sharpe": 0.172,
+        "total_ret_pct": 3.68,
         "max_dd_pct": -1.38
       },
       "net_live": null
     },
     "QQQ": {
-      "price": 737.86,
-      "n_folds": 11,
-      "oos_trades": 65,
+      "price": 740.48,
+      "n_folds": 12,
+      "oos_trades": 69,
       "penny_bps": 0.14,
-      "live_spread_bps": 1.22,
+      "live_spread_bps": 1.76,
       "gross": {
-        "n": 65,
-        "win_pct": 49.2,
-        "avg_R": 0.0276,
-        "sharpe": 0.131,
-        "total_ret_pct": 3.59,
+        "n": 69,
+        "win_pct": 49.3,
+        "avg_R": 0.0253,
+        "sharpe": 0.119,
+        "total_ret_pct": 3.48,
         "max_dd_pct": -1.59
       },
       "net_penny": {
-        "n": 65,
-        "win_pct": 49.2,
-        "avg_R": 0.0269,
-        "sharpe": 0.128,
-        "total_ret_pct": 3.49,
+        "n": 69,
+        "win_pct": 49.3,
+        "avg_R": 0.0246,
+        "sharpe": 0.116,
+        "total_ret_pct": 3.38,
         "max_dd_pct": -1.61
       },
       "net_live": {
-        "n": 65,
-        "win_pct": 47.7,
-        "avg_R": 0.0215,
-        "sharpe": 0.102,
-        "total_ret_pct": 2.77,
-        "max_dd_pct": -1.76
+        "n": 69,
+        "win_pct": 46.4,
+        "avg_R": 0.0165,
+        "sharpe": 0.078,
+        "total_ret_pct": 2.23,
+        "max_dd_pct": -1.86
       }
     },
     "AAPL": {
-      "price": 311.48,
-      "n_folds": 11,
-      "oos_trades": 49,
-      "penny_bps": 0.32,
-      "live_spread_bps": null,
+      "price": 297.86,
+      "n_folds": 12,
+      "oos_trades": 53,
+      "penny_bps": 0.34,
+      "live_spread_bps": 1002.09,
       "gross": {
-        "n": 49,
-        "win_pct": 38.8,
-        "avg_R": 0.0092,
-        "sharpe": 0.04,
-        "total_ret_pct": 0.86,
+        "n": 53,
+        "win_pct": 37.7,
+        "avg_R": 0.0093,
+        "sharpe": 0.042,
+        "total_ret_pct": 0.94,
         "max_dd_pct": -2.28
       },
       "net_penny": {
-        "n": 49,
-        "win_pct": 38.8,
+        "n": 53,
+        "win_pct": 37.7,
         "avg_R": 0.0076,
-        "sharpe": 0.033,
-        "total_ret_pct": 0.7,
-        "max_dd_pct": -2.35
+        "sharpe": 0.034,
+        "total_ret_pct": 0.76,
+        "max_dd_pct": -2.36
       },
-      "net_live": null
+      "net_live": {
+        "n": 53,
+        "win_pct": 0.0,
+        "avg_R": -5.0011,
+        "sharpe": -22.44,
+        "total_ret_pct": -99.63,
+        "max_dd_pct": -99.58
+      }
     },
     "NVDA": {
-      "price": 212.46,
-      "n_folds": 11,
-      "oos_trades": 60,
-      "penny_bps": 0.47,
-      "live_spread_bps": 750.5,
+      "price": 209.97,
+      "n_folds": 12,
+      "oos_trades": 62,
+      "penny_bps": 0.48,
+      "live_spread_bps": 986.87,
       "gross": {
-        "n": 60,
-        "win_pct": 33.3,
-        "avg_R": 0.0042,
-        "sharpe": 0.01,
-        "total_ret_pct": 0.3,
+        "n": 62,
+        "win_pct": 33.9,
+        "avg_R": 0.0115,
+        "sharpe": 0.028,
+        "total_ret_pct": 1.23,
         "max_dd_pct": -5.3
       },
       "net_penny": {
-        "n": 60,
-        "win_pct": 33.3,
-        "avg_R": 0.0018,
-        "sharpe": 0.004,
-        "total_ret_pct": 0.01,
+        "n": 62,
+        "win_pct": 33.9,
+        "avg_R": 0.0091,
+        "sharpe": 0.022,
+        "total_ret_pct": 0.93,
         "max_dd_pct": -5.39
       },
       "net_live": {
-        "n": 60,
+        "n": 62,
         "win_pct": 0.0,
-        "avg_R": -3.7483,
-        "sharpe": -9.062,
-        "total_ret_pct": -99.07,
-        "max_dd_pct": -98.99
+        "avg_R": -4.9228,
+        "sharpe": -11.947,
+        "total_ret_pct": -99.84,
+        "max_dd_pct": -99.82
       }
     },
     "TSLA": {
-      "price": 435.08,
-      "n_folds": 11,
-      "oos_trades": 64,
-      "penny_bps": 0.23,
-      "live_spread_bps": 1005.12,
+      "price": 399.81,
+      "n_folds": 12,
+      "oos_trades": 69,
+      "penny_bps": 0.25,
+      "live_spread_bps": 1008.28,
       "gross": {
-        "n": 64,
-        "win_pct": 32.8,
-        "avg_R": -0.0496,
-        "sharpe": -0.095,
-        "total_ret_pct": -6.47,
-        "max_dd_pct": -10.38
+        "n": 69,
+        "win_pct": 31.9,
+        "avg_R": -0.0483,
+        "sharpe": -0.094,
+        "total_ret_pct": -6.8,
+        "max_dd_pct": -12.08
       },
       "net_penny": {
-        "n": 64,
-        "win_pct": 32.8,
-        "avg_R": -0.0507,
-        "sharpe": -0.098,
-        "total_ret_pct": -6.61,
-        "max_dd_pct": -10.46
+        "n": 69,
+        "win_pct": 31.9,
+        "avg_R": -0.0496,
+        "sharpe": -0.096,
+        "total_ret_pct": -6.96,
+        "max_dd_pct": -12.18
       },
       "net_live": {
-        "n": 64,
+        "n": 69,
         "win_pct": 0.0,
-        "avg_R": -5.0752,
-        "sharpe": -9.776,
-        "total_ret_pct": -99.89,
-        "max_dd_pct": -99.88
+        "avg_R": -5.0897,
+        "sharpe": -9.877,
+        "total_ret_pct": -99.94,
+        "max_dd_pct": -99.93
       }
     }
   }
