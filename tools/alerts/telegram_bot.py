@@ -156,7 +156,7 @@ def alert_daily_limit_hit(session_loss: float, limit: float) -> bool:
 
 
 def alert_kill_switch() -> bool:
-    return _send("🔴 <b>KILL SWITCH ACTIVE</b> — KILL_SWITCH=true in .env. No new entries will be submitted.")
+    return _send("🔴 <b>KILL SWITCH ACTIVE</b> — No new entries will be submitted.")
 
 
 def alert_intent_expired(symbol: str, signal_type: str) -> bool:

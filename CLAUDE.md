@@ -8,7 +8,7 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 - Never generate or suggest trade orders directly. All orders flow through `tools/risk/risk_checks.py` first.
 - Never modify any file in `tools/execution/` or `tools/risk/` without explicit user approval.
 - Never suggest going live before the Phase 5 checklist in the plan is fully complete.
-- Always confirm `PAPER_TRADING=true` before running any workflow that touches order placement.
+- Always confirm `PAPER_TRADING=true` in the environment that will actually execute the workflow. For the deployed bot that means the Railway service configuration and its startup log — local `.env` is not evidence of production configuration.
 - When summarizing performance, always report rejected trades alongside taken trades.
 - When recommending parameter changes, state the backtest evidence and the out-of-sample period.
 
@@ -17,6 +17,7 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 - Do not treat paper trading PnL as a reliable predictor of live PnL.
 - Flag any backtest that does not use walk-forward validation as potentially overfit.
 - Paper trading validates plumbing, not edge. Never conflate the two.
+- Meet is in the UK. When reasoning about US market hours, use `America/New_York` and the actual date rather than a fixed UK→ET offset — the UK and US change clocks on different dates. (Agent reasoning only; the code is already timezone-aware.)
 
 ## What to do when asked to "improve the strategy"
 1. Read the most recent weekly report from `db/`
@@ -33,8 +34,12 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 - Backtesting: run `workflows/research_backtest.md`
 
 ## Incident response
-- Bot silent during market hours → check `db/heartbeat.txt` first, then Railway/local logs
-- Unexpected open position → set `KILL_SWITCH=true` in `.env`, then investigate
+
+**The deployed bot runs on Railway, not locally.** When diagnosing live behaviour, the Railway logs, Railway service variables and the database on the Railway volume (`/app/db`) are authoritative. Local `db/` (`trades.db`, `bot.log`, `heartbeat.txt`) and local `.env` are development state that has diverged from production before. Never infer live configuration or live incident state from them.
+
+- Bot silent during market hours → check the Railway logs. `db/heartbeat.txt` is local dev state and does not reflect the deployed bot
+- Unexpected open position → `KILL_SWITCH` will not close it. It blocks new entries only; exits remain allowed by design. Verify the actual broker position and reconcile broker state against the bot's recorded state. Do not resume trading until the discrepancy is understood and any resulting code/state mismatch is resolved
+- To stop new entries in production → set `KILL_SWITCH=true` in the **Railway service variables**, never local `.env`. Changing the Railway service variable does not update the environment of an already-running process, so the process must restart before the new value can take effect. Do not assume Railway restarted it — confirm a restart/redeploy occurred, then confirm the startup log reports `KILL_SWITCH : True`
 - Reconciliation mismatch → do not resume trading until mismatch is resolved in code
 
 ## What NOT to do
