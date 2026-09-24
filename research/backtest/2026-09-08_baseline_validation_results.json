@@ -1,0 +1,664 @@
+{
+  "created_at_utc": "2026-09-08T19:43:43.134432+00:00",
+  "status": "NOT_READY_NO_VERIFIED_PROFITABLE_IMPLEMENTATION",
+  "interpretation": "Retrospective chronological screening; parts of development history were used in earlier research.",
+  "software_verification": {
+    "command": ".venv/Scripts/python.exe -m pytest -q --release-check",
+    "passed": 72,
+    "expected_failures": 12,
+    "subtests_passed": 3,
+    "exit_code": 1,
+    "platform": "Windows, Python 3.12.10",
+    "release_ready": false
+  },
+  "iex": {
+    "status": "INCOMPLETE_DATA_REJECTED",
+    "missing_regular_session": "2025-03-10",
+    "missing_bars_per_symbol": 26,
+    "targeted_requery_returned_bars": false,
+    "performance_not_computed": true
+  },
+  "sip": {
+    "SPY": {
+      "data_feed": "sip",
+      "manifest": {
+        "as_of": "2026-09-05T00:00:00-04:00",
+        "bar_minutes": 15,
+        "timestamp_convention": "bar_start",
+        "dataset_kind": "historical",
+        "data_feed": "sip",
+        "cost_bps_per_side": [
+          0,
+          1,
+          2,
+          5
+        ],
+        "candidates": {
+          "unchanged_baseline": {
+            "rsi_low": 35,
+            "rsi_high": 70,
+            "min_relative_volume": 1.1,
+            "stop_loss_pct": 0.02,
+            "take_profit_pct": 0.04,
+            "momentum_continuation": true,
+            "macd_exit": false,
+            "feature_lookback": 50
+          }
+        },
+        "assumptions": {
+          "notional_per_trade": 1600,
+          "initial_cash": 100000,
+          "start_offset_minutes": 15,
+          "flatten_offset_minutes": 30
+        },
+        "walk_forward": {
+          "train_sessions": 63,
+          "test_sessions": 21,
+          "embargo_sessions": 1,
+          "holdout_days": 28
+        },
+        "symbol": "SPY",
+        "bars_csv": "SPY.csv",
+        "bars_sha256": "8b809780e405a260f76012a6e7063e8ac2afeba66f4a9317aa74029b902236d9",
+        "schedule_csv": "schedule.csv",
+        "schedule_sha256": "d6b9f61519a9951b24e0a1bd9721aeade719fa636d3cc5bba7413355420486af",
+        "source": "Alpaca historical stock bars REST API; sip; raw adjustment; complete pagination",
+        "downloaded_at_utc": "2026-09-08T00:23:48.074667+00:00"
+      },
+      "manifest_sha256": "49c73e1b886a63862d82dd1561eebceee48ca02e27fc30d1063a95970c808e0a",
+      "harness_sha256": "99cffd0dd7da4b44a2cc4c8365d206fd8bf4ee63d4f662f66bcd10a4eeec3440",
+      "full_results_sha256": "a2c1660382a64406df2ef7e6250bc55367ac975e5008c3d2b8a847e2727046d0",
+      "plan": {
+        "as_of": "2026-09-05T00:00:00-04:00",
+        "holdout_start": "2026-08-08T00:00:00-04:00",
+        "holdout_end": "2026-09-05T00:00:00-04:00",
+        "holdout_sessions": 20,
+        "holdout_evaluated": false,
+        "embargo_sessions": 1,
+        "folds": [
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-04-03T16:00:00-04:00",
+            "embargo_start": "2025-04-04T09:30:00-04:00",
+            "test_start": "2025-04-07T09:30:00-04:00",
+            "test_end": "2025-05-06T16:00:00-04:00",
+            "train_sessions": 63,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-05-05T16:00:00-04:00",
+            "embargo_start": "2025-05-06T09:30:00-04:00",
+            "test_start": "2025-05-07T09:30:00-04:00",
+            "test_end": "2025-06-05T16:00:00-04:00",
+            "train_sessions": 84,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-06-04T16:00:00-04:00",
+            "embargo_start": "2025-06-05T09:30:00-04:00",
+            "test_start": "2025-06-06T09:30:00-04:00",
+            "test_end": "2025-07-08T16:00:00-04:00",
+            "train_sessions": 105,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-07-07T16:00:00-04:00",
+            "embargo_start": "2025-07-08T09:30:00-04:00",
+            "test_start": "2025-07-09T09:30:00-04:00",
+            "test_end": "2025-08-06T16:00:00-04:00",
+            "train_sessions": 126,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-08-05T16:00:00-04:00",
+            "embargo_start": "2025-08-06T09:30:00-04:00",
+            "test_start": "2025-08-07T09:30:00-04:00",
+            "test_end": "2025-09-05T16:00:00-04:00",
+            "train_sessions": 147,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-09-04T16:00:00-04:00",
+            "embargo_start": "2025-09-05T09:30:00-04:00",
+            "test_start": "2025-09-08T09:30:00-04:00",
+            "test_end": "2025-10-06T16:00:00-04:00",
+            "train_sessions": 168,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-10-03T16:00:00-04:00",
+            "embargo_start": "2025-10-06T09:30:00-04:00",
+            "test_start": "2025-10-07T09:30:00-04:00",
+            "test_end": "2025-11-04T16:00:00-05:00",
+            "train_sessions": 189,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-11-03T16:00:00-05:00",
+            "embargo_start": "2025-11-04T09:30:00-05:00",
+            "test_start": "2025-11-05T09:30:00-05:00",
+            "test_end": "2025-12-04T16:00:00-05:00",
+            "train_sessions": 210,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-12-03T16:00:00-05:00",
+            "embargo_start": "2025-12-04T09:30:00-05:00",
+            "test_start": "2025-12-05T09:30:00-05:00",
+            "test_end": "2026-01-06T16:00:00-05:00",
+            "train_sessions": 231,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-01-05T16:00:00-05:00",
+            "embargo_start": "2026-01-06T09:30:00-05:00",
+            "test_start": "2026-01-07T09:30:00-05:00",
+            "test_end": "2026-02-05T16:00:00-05:00",
+            "train_sessions": 252,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-02-04T16:00:00-05:00",
+            "embargo_start": "2026-02-05T09:30:00-05:00",
+            "test_start": "2026-02-06T09:30:00-05:00",
+            "test_end": "2026-03-09T16:00:00-04:00",
+            "train_sessions": 273,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-03-06T16:00:00-05:00",
+            "embargo_start": "2026-03-09T09:30:00-04:00",
+            "test_start": "2026-03-10T09:30:00-04:00",
+            "test_end": "2026-04-08T16:00:00-04:00",
+            "train_sessions": 294,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-04-07T16:00:00-04:00",
+            "embargo_start": "2026-04-08T09:30:00-04:00",
+            "test_start": "2026-04-09T09:30:00-04:00",
+            "test_end": "2026-05-07T16:00:00-04:00",
+            "train_sessions": 315,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-05-06T16:00:00-04:00",
+            "embargo_start": "2026-05-07T09:30:00-04:00",
+            "test_start": "2026-05-08T09:30:00-04:00",
+            "test_end": "2026-06-08T16:00:00-04:00",
+            "train_sessions": 336,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-06-05T16:00:00-04:00",
+            "embargo_start": "2026-06-08T09:30:00-04:00",
+            "test_start": "2026-06-09T09:30:00-04:00",
+            "test_end": "2026-07-09T16:00:00-04:00",
+            "train_sessions": 357,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-07-08T16:00:00-04:00",
+            "embargo_start": "2026-07-09T09:30:00-04:00",
+            "test_start": "2026-07-10T09:30:00-04:00",
+            "test_end": "2026-08-07T16:00:00-04:00",
+            "train_sessions": 378,
+            "test_sessions": 21
+          }
+        ]
+      },
+      "scenarios": {
+        "0": {
+          "taken_trades": 264,
+          "rejected_signals": 1793,
+          "candidate_signals": 2057,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 674,
+            "RSI_FILTER": 374,
+            "ALREADY_OPEN": 593,
+            "OUTSIDE_ENTRY_WINDOW": 152
+          },
+          "net_pnl_usd": 11.158308638783637,
+          "account_return_pct": 0.0111583086387812,
+          "max_drawdown_daily_pct": -0.13088722802391262,
+          "daily_sharpe_annualized_252": 0.06334319715634047,
+          "trade_return_mean_std_ratio": 0.003967108082781181,
+          "win_rate_pct": 54.92424242424242,
+          "mean_trade_return_pct": 0.002641645037586209,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "1": {
+          "taken_trades": 264,
+          "rejected_signals": 1793,
+          "candidate_signals": 2057,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 674,
+            "RSI_FILTER": 374,
+            "ALREADY_OPEN": 593,
+            "OUTSIDE_ENTRY_WINDOW": 152
+          },
+          "net_pnl_usd": -73.31547564452922,
+          "account_return_pct": -0.07331547564453089,
+          "max_drawdown_daily_pct": -0.14087003511058516,
+          "daily_sharpe_annualized_252": -0.41123007524893546,
+          "trade_return_mean_std_ratio": -0.026071029341538137,
+          "win_rate_pct": 52.27272727272727,
+          "mean_trade_return_pct": -0.01735688343857257,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "2": {
+          "taken_trades": 264,
+          "rejected_signals": 1793,
+          "candidate_signals": 2057,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 674,
+            "RSI_FILTER": 374,
+            "ALREADY_OPEN": 593,
+            "OUTSIDE_ENTRY_WINDOW": 152
+          },
+          "net_pnl_usd": -157.77236854907824,
+          "account_return_pct": -0.1577723685490806,
+          "max_drawdown_daily_pct": -0.20866123849386797,
+          "daily_sharpe_annualized_252": -0.8856371484231366,
+          "trade_return_mean_std_ratio": -0.05611517559510576,
+          "win_rate_pct": 50.0,
+          "mean_trade_return_pct": -0.037351413008815684,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "5": {
+          "taken_trades": 264,
+          "rejected_signals": 1793,
+          "candidate_signals": 2057,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 674,
+            "RSI_FILTER": 374,
+            "ALREADY_OPEN": 593,
+            "OUTSIDE_ENTRY_WINDOW": 152
+          },
+          "net_pnl_usd": -411.04174964060076,
+          "account_return_pct": -0.411041749640606,
+          "max_drawdown_daily_pct": -0.451520787539772,
+          "daily_sharpe_annualized_252": -2.304020531501421,
+          "trade_return_mean_std_ratio": -0.14628368536682101,
+          "win_rate_pct": 43.93939393939394,
+          "mean_trade_return_pct": -0.09731102027478503,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        }
+      }
+    },
+    "QQQ": {
+      "data_feed": "sip",
+      "manifest": {
+        "as_of": "2026-09-05T00:00:00-04:00",
+        "bar_minutes": 15,
+        "timestamp_convention": "bar_start",
+        "dataset_kind": "historical",
+        "data_feed": "sip",
+        "cost_bps_per_side": [
+          0,
+          1,
+          2,
+          5
+        ],
+        "candidates": {
+          "unchanged_baseline": {
+            "rsi_low": 35,
+            "rsi_high": 70,
+            "min_relative_volume": 1.1,
+            "stop_loss_pct": 0.02,
+            "take_profit_pct": 0.04,
+            "momentum_continuation": true,
+            "macd_exit": false,
+            "feature_lookback": 50
+          }
+        },
+        "assumptions": {
+          "notional_per_trade": 1600,
+          "initial_cash": 100000,
+          "start_offset_minutes": 15,
+          "flatten_offset_minutes": 30
+        },
+        "walk_forward": {
+          "train_sessions": 63,
+          "test_sessions": 21,
+          "embargo_sessions": 1,
+          "holdout_days": 28
+        },
+        "symbol": "QQQ",
+        "bars_csv": "QQQ.csv",
+        "bars_sha256": "848472dd8b0ae4fde32bd826fb057027a738236c302a38f18adda573f1c94071",
+        "schedule_csv": "schedule.csv",
+        "schedule_sha256": "d6b9f61519a9951b24e0a1bd9721aeade719fa636d3cc5bba7413355420486af",
+        "source": "Alpaca historical stock bars REST API; sip; raw adjustment; complete pagination",
+        "downloaded_at_utc": "2026-09-08T00:24:12.807861+00:00"
+      },
+      "manifest_sha256": "6ba38367a89428064cdd1bf5f7a7eafe6bb3e9db3c7d089a6d112c486b0d097d",
+      "harness_sha256": "99cffd0dd7da4b44a2cc4c8365d206fd8bf4ee63d4f662f66bcd10a4eeec3440",
+      "full_results_sha256": "f9a7b85f738733789fd2b76a0b3e419f76060b1f2b9b11c589b3704a7713d497",
+      "plan": {
+        "as_of": "2026-09-05T00:00:00-04:00",
+        "holdout_start": "2026-08-08T00:00:00-04:00",
+        "holdout_end": "2026-09-05T00:00:00-04:00",
+        "holdout_sessions": 20,
+        "holdout_evaluated": false,
+        "embargo_sessions": 1,
+        "folds": [
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-04-03T16:00:00-04:00",
+            "embargo_start": "2025-04-04T09:30:00-04:00",
+            "test_start": "2025-04-07T09:30:00-04:00",
+            "test_end": "2025-05-06T16:00:00-04:00",
+            "train_sessions": 63,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-05-05T16:00:00-04:00",
+            "embargo_start": "2025-05-06T09:30:00-04:00",
+            "test_start": "2025-05-07T09:30:00-04:00",
+            "test_end": "2025-06-05T16:00:00-04:00",
+            "train_sessions": 84,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-06-04T16:00:00-04:00",
+            "embargo_start": "2025-06-05T09:30:00-04:00",
+            "test_start": "2025-06-06T09:30:00-04:00",
+            "test_end": "2025-07-08T16:00:00-04:00",
+            "train_sessions": 105,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-07-07T16:00:00-04:00",
+            "embargo_start": "2025-07-08T09:30:00-04:00",
+            "test_start": "2025-07-09T09:30:00-04:00",
+            "test_end": "2025-08-06T16:00:00-04:00",
+            "train_sessions": 126,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-08-05T16:00:00-04:00",
+            "embargo_start": "2025-08-06T09:30:00-04:00",
+            "test_start": "2025-08-07T09:30:00-04:00",
+            "test_end": "2025-09-05T16:00:00-04:00",
+            "train_sessions": 147,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-09-04T16:00:00-04:00",
+            "embargo_start": "2025-09-05T09:30:00-04:00",
+            "test_start": "2025-09-08T09:30:00-04:00",
+            "test_end": "2025-10-06T16:00:00-04:00",
+            "train_sessions": 168,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-10-03T16:00:00-04:00",
+            "embargo_start": "2025-10-06T09:30:00-04:00",
+            "test_start": "2025-10-07T09:30:00-04:00",
+            "test_end": "2025-11-04T16:00:00-05:00",
+            "train_sessions": 189,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-11-03T16:00:00-05:00",
+            "embargo_start": "2025-11-04T09:30:00-05:00",
+            "test_start": "2025-11-05T09:30:00-05:00",
+            "test_end": "2025-12-04T16:00:00-05:00",
+            "train_sessions": 210,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2025-12-03T16:00:00-05:00",
+            "embargo_start": "2025-12-04T09:30:00-05:00",
+            "test_start": "2025-12-05T09:30:00-05:00",
+            "test_end": "2026-01-06T16:00:00-05:00",
+            "train_sessions": 231,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-01-05T16:00:00-05:00",
+            "embargo_start": "2026-01-06T09:30:00-05:00",
+            "test_start": "2026-01-07T09:30:00-05:00",
+            "test_end": "2026-02-05T16:00:00-05:00",
+            "train_sessions": 252,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-02-04T16:00:00-05:00",
+            "embargo_start": "2026-02-05T09:30:00-05:00",
+            "test_start": "2026-02-06T09:30:00-05:00",
+            "test_end": "2026-03-09T16:00:00-04:00",
+            "train_sessions": 273,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-03-06T16:00:00-05:00",
+            "embargo_start": "2026-03-09T09:30:00-04:00",
+            "test_start": "2026-03-10T09:30:00-04:00",
+            "test_end": "2026-04-08T16:00:00-04:00",
+            "train_sessions": 294,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-04-07T16:00:00-04:00",
+            "embargo_start": "2026-04-08T09:30:00-04:00",
+            "test_start": "2026-04-09T09:30:00-04:00",
+            "test_end": "2026-05-07T16:00:00-04:00",
+            "train_sessions": 315,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-05-06T16:00:00-04:00",
+            "embargo_start": "2026-05-07T09:30:00-04:00",
+            "test_start": "2026-05-08T09:30:00-04:00",
+            "test_end": "2026-06-08T16:00:00-04:00",
+            "train_sessions": 336,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-06-05T16:00:00-04:00",
+            "embargo_start": "2026-06-08T09:30:00-04:00",
+            "test_start": "2026-06-09T09:30:00-04:00",
+            "test_end": "2026-07-09T16:00:00-04:00",
+            "train_sessions": 357,
+            "test_sessions": 21
+          },
+          {
+            "train_start": "2025-01-02T09:30:00-05:00",
+            "train_end": "2026-07-08T16:00:00-04:00",
+            "embargo_start": "2026-07-09T09:30:00-04:00",
+            "test_start": "2026-07-10T09:30:00-04:00",
+            "test_end": "2026-08-07T16:00:00-04:00",
+            "train_sessions": 378,
+            "test_sessions": 21
+          }
+        ]
+      },
+      "scenarios": {
+        "0": {
+          "taken_trades": 231,
+          "rejected_signals": 1791,
+          "candidate_signals": 2022,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 756,
+            "RSI_FILTER": 360,
+            "ALREADY_OPEN": 552,
+            "OUTSIDE_ENTRY_WINDOW": 123
+          },
+          "net_pnl_usd": 133.2249476119323,
+          "account_return_pct": 0.13322494761194292,
+          "max_drawdown_daily_pct": -0.19566030884963226,
+          "daily_sharpe_annualized_252": 0.6404063704881321,
+          "trade_return_mean_std_ratio": 0.04451336191881419,
+          "win_rate_pct": 59.307359307359306,
+          "mean_trade_return_pct": 0.036045710933992045,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "1": {
+          "taken_trades": 231,
+          "rejected_signals": 1791,
+          "candidate_signals": 2022,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 756,
+            "RSI_FILTER": 360,
+            "ALREADY_OPEN": 552,
+            "OUTSIDE_ENTRY_WINDOW": 123
+          },
+          "net_pnl_usd": 59.28569654759485,
+          "account_return_pct": 0.05928569654758409,
+          "max_drawdown_daily_pct": -0.2035457481606051,
+          "daily_sharpe_annualized_252": 0.28555609754098255,
+          "trade_return_mean_std_ratio": 0.019812606934842998,
+          "win_rate_pct": 56.709956709956714,
+          "mean_trade_return_pct": 0.01604050231266952,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "2": {
+          "taken_trades": 231,
+          "rejected_signals": 1791,
+          "candidate_signals": 2022,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 756,
+            "RSI_FILTER": 360,
+            "ALREADY_OPEN": 552,
+            "OUTSIDE_ENTRY_WINDOW": 123
+          },
+          "net_pnl_usd": -14.638769623576081,
+          "account_return_pct": -0.014638769623576131,
+          "max_drawdown_daily_pct": -0.21162004448266325,
+          "daily_sharpe_annualized_252": -0.06955617492212011,
+          "trade_return_mean_std_ratio": -0.004893089188353992,
+          "win_rate_pct": 54.112554112554115,
+          "mean_trade_return_pct": -0.00396070606697801,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        },
+        "5": {
+          "taken_trades": 231,
+          "rejected_signals": 1791,
+          "candidate_signals": 2022,
+          "rejection_reasons": {
+            "VOLUME_FILTER": 756,
+            "RSI_FILTER": 360,
+            "ALREADY_OPEN": 552,
+            "OUTSIDE_ENTRY_WINDOW": 123
+          },
+          "net_pnl_usd": -236.32350311026676,
+          "account_return_pct": -0.2363235031102695,
+          "max_drawdown_daily_pct": -0.32433595883182287,
+          "daily_sharpe_annualized_252": -1.1338219290675482,
+          "trade_return_mean_std_ratio": -0.07903983922412085,
+          "win_rate_pct": 47.61904761904761,
+          "mean_trade_return_pct": -0.06394034175058871,
+          "trading_sessions": 336,
+          "ambiguous_stop_and_target_bars": 0
+        }
+      }
+    }
+  },
+  "operational_snapshot": {
+    "observed_at_utc": "2026-09-08T00:42:33.467830+00:00",
+    "source": "Railway service variables and read-only Alpaca paper REST API",
+    "paper_trading_configured": true,
+    "runtime_verified": false,
+    "data_feed": "iex",
+    "requests": {
+      "account": {
+        "http_status": 200
+      },
+      "positions": {
+        "http_status": 200
+      },
+      "orders": {
+        "http_status": 200
+      }
+    },
+    "account": {
+      "status": "ACTIVE",
+      "equity": "99903.02",
+      "last_equity": "99903.02",
+      "daytrade_count": null,
+      "trading_blocked": false,
+      "account_blocked": false
+    },
+    "positions": [],
+    "open_orders": [],
+    "local_development_db": {
+      "signal_counts": [
+        {
+          "data_feed": "iex",
+          "disposition": "PENDING",
+          "signal_type": "EXIT_LONG",
+          "count": 6,
+          "latest": "2026-05-06T16:30:06.792771+00:00"
+        },
+        {
+          "data_feed": "iex",
+          "disposition": "PENDING",
+          "signal_type": "NO_SIGNAL",
+          "count": 201,
+          "latest": "2026-05-21T15:00:06.883272+00:00"
+        },
+        {
+          "data_feed": "iex",
+          "disposition": "REJECTED",
+          "signal_type": "ENTER_LONG",
+          "count": 1,
+          "latest": "2026-04-23T13:48:43.653887+00:00"
+        }
+      ],
+      "rejected": [
+        {
+          "data_feed": "iex",
+          "rejection_reason": "MANUAL_REJECT",
+          "count": 1
+        }
+      ]
+    }
+  },
+  "railway_active_deployments": 0,
+  "limitations": [
+    "No executing Railway startup banner or authoritative volume database verified.",
+    "Chronological screens overlap earlier development history and do not erase selection bias.",
+    "Market proxy is not production limit/stop-limit execution equivalence.",
+    "Each symbol is simulated independently; this is not a combined portfolio backtest.",
+    "Synthetic tests validate code, paper validates plumbing, neither establishes live profitability.",
+    "Latest 28-day holdout remains unevaluated; no strategy parameters were promoted."
+  ]
+}

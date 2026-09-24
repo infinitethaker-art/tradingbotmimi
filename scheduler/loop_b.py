@@ -1,326 +1,352 @@
-"""
-Loop B — Event-Driven Execution Loop.
-Always-on WebSocket connection to Alpaca trade update stream.
-Handles: fills, partial fills, rejections, cancellations.
-Consumes approved signal intents from the shared queue and submits bracket orders.
-Runs startup reconciliation before accepting any intents.
-"""
+"""Serialized paper execution with durable recovery and nonblocking stream intake."""
+import copy
+import datetime
 import logging
 import queue
 import threading
 import time
-from typing import Any
 
 import config
 from alpaca.trading.client import TradingClient
+from tools.execution.client import paper_client
 from tools.alerts import telegram_bot as tg
-from tools.execution import reconciler, order_manager
-from tools.execution.position_tracker import PositionTracker
+from tools.execution import reconciler, order_manager, recovery
+from tools.execution.position_tracker import PositionTracker, TERMINAL
 from tools.execution.ws_client import AlpacaWSClient
 from tools.reporting import trade_logger
+from tools.risk import risk_checks
 
 logger = logging.getLogger(__name__)
-
-# Backoff schedule for retrying reconciliation after a genuine HALT.
-# The process stays alive and retries quietly instead of crash-restarting.
-RECONCILE_RETRY_BASE_SEC = 30.0   # first wait after a halt
-RECONCILE_RETRY_MAX_SEC = 600.0   # cap backoff at 10 minutes
+_UTC = datetime.timezone.utc
+RECONCILE_RETRY_BASE_SEC = 30.0
+RECONCILE_RETRY_MAX_SEC = 600.0
 
 
 class LoopB:
-    def __init__(
-        self,
-        risk_state,
-        position_tracker: PositionTracker,
-        intent_queue: queue.Queue,
-    ) -> None:
+    def __init__(self, risk_state, position_tracker: PositionTracker, intent_queue: queue.Queue):
         self._risk_state = risk_state
         self._position_tracker = position_tracker
         self._intent_queue = intent_queue
-        self._trading_client: TradingClient | None = None
-        self._ws: AlpacaWSClient | None = None
-
-        # _ready is set only when BOTH reconciliation passed AND WS is connected
+        self._trading_client = None
+        self._ws = None
         self._ready = threading.Event()
         self._reconciled = False
-
-        # Maps order_id -> (tp_price, sl_stop) stored at submission time
-        # so we don't rely on order["legs"] in trade update payloads
-        self._bracket_prices: dict[str, tuple[float, float]] = {}
-
-        # Maps order_id -> expected_fill_price for slippage calculation
-        self._expected_prices: dict[str, float] = {}
-
-        # Maps order_id -> notional_usd (supports smoke test $50 override)
-        self._order_notionals: dict[str, float] = {}
-
+        self._bracket_prices = {}
+        self._expected_prices = {}
+        self._order_notionals = {}
+        self._exit_pending = set()
         self._stop_event = threading.Event()
+        self._consumer_thread = None
+        self._recovery_thread = None
+        self._execution_lock = threading.RLock()
+        self._recovery_requested = threading.Event()
+        self._updates = queue.Queue(maxsize=10000)
+        self._connection_generation = 0
+        self._protocol_fault = None
 
-    def is_ready(self) -> bool:
-        return self._ready.is_set()
+    def is_ready(self):
+        return (self._ready.is_set() and self._reconciled and not self._protocol_fault
+                and self._ws is not None and self._ws.is_connected() and self._updates.empty()
+                and (self._consumer_thread is None or self._consumer_thread.is_alive())
+                and (self._recovery_thread is None or self._recovery_thread.is_alive()))
 
-    def start(self) -> None:
-        """Initialize broker client, reconcile, start WebSocket and queue consumer."""
+    def start(self):
         config.load()
-
-        self._trading_client = TradingClient(
-            api_key=config.ALPACA_API_KEY,
-            secret_key=config.ALPACA_SECRET_KEY,
-            paper=config.PAPER_TRADING,
-        )
-
-        # Startup reconciliation — must pass before accepting intents.
-        # On a genuine mismatch we do NOT crash (Railway would turn that into a
-        # restart storm). We hold the process alive, alert once, and retry on a
-        # backoff until the broker and DB realign — or until stop() is called.
-        recon_result = self._reconcile_until_safe()
-        if recon_result is None:
-            logger.info("Loop B stopped before reconciliation reached a safe state.")
-            return
-
-        self._reconciled = True
-
-        # Restore position state from DB
+        if not config.PAPER_TRADING:
+            raise RuntimeError("Execution service requires PAPER_TRADING=true")
+        self._trading_client = paper_client()
         self._position_tracker.load_from_db()
-        self._risk_state.set_open_positions(self._position_tracker.open_count())
+        self._ws = AlpacaWSClient(on_order_update=self._queue_order_update,
+            on_ready=self._on_ws_ready,on_disconnect=self._on_ws_disconnect,on_fault=self._on_ws_fault)
+        self._consumer_thread = threading.Thread(target=self._consume_intents,name="LoopB-QueueConsumer",daemon=True)
+        self._recovery_thread = threading.Thread(target=self._recovery_loop,name="LoopB-Recovery",daemon=True)
+        try:
+            self._consumer_thread.start()
+            self._recovery_thread.start()
+            self._ws.run()
+        finally:
+            self.stop()
 
-        # Start queue consumer thread
-        consumer = threading.Thread(
-            target=self._consume_intents,
-            name="LoopB-QueueConsumer",
-            daemon=True,
-        )
-        consumer.start()
+    def _on_ws_disconnect(self):
+        self._ready.clear()
+        self._reconciled = False
+        self._connection_generation += 1
+        self._recovery_requested.set()
 
-        # Start WebSocket (blocking — runs until stop() is called)
-        self._ws = AlpacaWSClient(
-            on_fill=self._handle_fill,
-            on_partial_fill=self._handle_partial_fill,
-            on_reject=self._handle_reject,
-            on_cancel=self._handle_cancel,
-            on_ready=self._on_ws_ready,
-        )
-        self._ws.run()
+    def _on_ws_fault(self, reason):
+        self._protocol_fault = str(reason)
+        self._on_ws_disconnect()
+        logger.critical("Execution stream fault: %s", reason)
+
+    def _on_ws_ready(self):
+        # REST and reconciliation run on the recovery worker, never the stream.
+        self._ready.clear()
+        self._reconciled = False
+        self._connection_generation += 1
+        self._recovery_requested.set()
+
+    def _queue_order_update(self, data):
+        self._ready.clear()
+        try:
+            self._updates.put_nowait(copy.deepcopy(data))
+        except queue.Full as exc:
+            self._on_ws_fault("Execution update queue overflow; broker replay required")
+            raise RuntimeError(self._protocol_fault) from exc
+        self._recovery_requested.set()
+
+    def _drain_updates(self):
+        while not self._stop_event.is_set():
+            try:
+                data = self._updates.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._handle_order_update(data)
+            finally:
+                self._updates.task_done()
+
+    def _recovery_loop(self):
+        while not self._stop_event.is_set():
+            if not self._recovery_requested.wait(timeout=0.5):
+                continue
+            self._recovery_requested.clear()
+            if self._protocol_fault or self._ws is None or not self._ws.is_connected():
+                continue
+            generation = self._connection_generation
+            result = self._reconcile_until_safe()
+            with self._execution_lock:
+                if (result is not None and generation == self._connection_generation
+                        and not self._protocol_fault and self._updates.empty()
+                        and not self._stop_event.is_set() and self._ws.is_connected()):
+                    self._reconciled = True
+                    self._ready.set()
+                elif not self._stop_event.is_set():
+                    self._recovery_requested.set()
 
     def _reconcile_until_safe(self):
-        """
-        Run startup reconciliation, retrying with capped exponential backoff on a
-        HALT. Alerts only once per halt episode — the first attempt sends the
-        Telegram alert; retries are quiet. Announces recovery when the mismatch
-        clears. Returns the safe ReconcileResult, or None if stop() was called
-        before a safe state was reached.
-        """
         alerted = False
         attempt = 0
-        while not self._stop_event.is_set():
-            result = reconciler.run(self._trading_client, send_alert=not alerted)
-            for msg in result.messages:
-                logger.info("Reconcile: %s", msg)
-
-            if result.is_safe():
-                if alerted:
-                    tg.send_raw("✅ Reconciliation resolved — broker and DB agree. Resuming.")
-                    logger.info("Reconciliation recovered after %d retry attempt(s).", attempt)
-                return result
-
-            if not alerted:
-                logger.critical(
-                    "Reconciliation HALTED — holding process alive, retrying quietly on backoff."
-                )
-                alerted = True
-
-            attempt += 1
-            wait = min(RECONCILE_RETRY_BASE_SEC * (2 ** (attempt - 1)), RECONCILE_RETRY_MAX_SEC)
-            logger.warning("Reconciliation retry %d scheduled in %.0fs.", attempt, wait)
-            if self._stop_event.wait(timeout=wait):
+        while not self._stop_event.is_set() and not self._protocol_fault:
+            if self._ws is not None and not self._ws.is_connected():
                 return None
+            try:
+                with self._execution_lock:
+                    self._drain_updates()
+                    order_manager.resume_prepared_exits(self._trading_client,self._risk_state)
+                    recovery.synchronize(self._trading_client,self._position_tracker)
+                    result = reconciler.run(self._trading_client,send_alert=False)
+                    self._risk_state.set_open_positions(self._position_tracker.open_count())
+                    # Terminal exit snapshots may have arrived through REST replay.
+                    current = {p["entry_order_id"] for p in self._position_tracker.summary()}
+                    working_exits = {row['entry_order_id'] for row in order_manager.pending_exits()}
+                    self._exit_pending.intersection_update(current & working_exits)
+                if result.is_safe() and self._updates.empty():
+                    return result
+                messages = result.messages
+            except Exception as exc:
+                logger.exception("Broker recovery could not establish consistent state")
+                messages = [str(exc)]
+            self._ready.clear()
+            self._reconciled = False
+            if not alerted:
+                try:
+                    tg.alert_reconciliation_mismatch("; ".join(messages))
+                except Exception:
+                    logger.exception("Recovery alert failed")
+                alerted = True
+            attempt += 1
+            delay = min(RECONCILE_RETRY_BASE_SEC*2**min(attempt-1,8),RECONCILE_RETRY_MAX_SEC)
+            self._recovery_requested.wait(timeout=delay)
+            self._recovery_requested.clear()
         return None
 
-    def _on_ws_ready(self) -> None:
-        """Called by ws_client when authenticated and listening. Set ready if reconciled."""
-        if self._reconciled:
-            logger.info("Loop B ready — reconciled and WebSocket connected.")
-            self._ready.set()
-        else:
-            logger.warning("WS connected but reconciliation not yet complete — not marking ready.")
-
-    # ── Intent queue consumer ──────────────────────────────────────────────────
-
-    def _consume_intents(self) -> None:
-        """Polls the intent queue and executes approved intents."""
+    def _consume_intents(self):
         while not self._stop_event.is_set():
             try:
-                intent = self._intent_queue.get(timeout=1.0)
+                intent = self._intent_queue.get(timeout=0.5)
             except queue.Empty:
                 continue
-
-            if not self._ready.is_set():
-                logger.warning("Loop B not ready — discarding intent for %s.", intent.get("symbol"))
-                self._intent_queue.task_done()
-                continue
-
-            signal_type = intent.get("signal_type")
             try:
-                if signal_type == "ENTER_LONG":
-                    self._execute_entry(intent)
-                elif signal_type == "EXIT_TIME":
-                    self._execute_time_exit(intent)
-                else:
-                    logger.warning("Unknown intent signal_type: %s", signal_type)
-            except Exception as exc:
-                logger.exception("Error processing intent %s: %s", signal_type, exc)
+                with self._execution_lock:
+                    kind = intent.get("signal_type")
+                    if kind == "ENTER_LONG":
+                        if self.is_ready():
+                            self._execute_entry(intent)
+                        else:
+                            self._reject_entry(intent,"LOOP_B_NOT_READY")
+                    elif kind == "EXIT_TIME":
+                        self._execute_time_exit(intent)
+                    else:
+                        logger.warning("Unknown intent type: %s",kind)
+            except Exception:
+                self._ready.clear()
+                self._reconciled = False
+                self._recovery_requested.set()
+                logger.exception("Intent processing requires recovery")
             finally:
                 self._intent_queue.task_done()
 
-    def register_pending_order(
-        self,
-        order_id: str,
-        tp_price: float,
-        sl_stop: float,
-        expected_price: float,
-        notional_usd: float,
-    ) -> None:
-        """Register an order submitted outside the intent queue (e.g. smoke test)."""
-        self._bracket_prices[order_id] = (tp_price, sl_stop)
-        self._expected_prices[order_id] = expected_price
-        self._order_notionals[order_id] = notional_usd
+    def register_pending_order(self,order_id,tp_price,sl_stop,expected_price,notional_usd):
+        oid = str(order_id)
+        self._bracket_prices[oid] = (tp_price,sl_stop)
+        self._expected_prices[oid] = expected_price
+        self._order_notionals[oid] = notional_usd
 
-    def _execute_entry(self, signal_event: dict[str, Any]) -> None:
-        result = order_manager.submit_bracket_entry(self._trading_client, signal_event)
-        if result is None:
-            return
-        order_event, tp_price, sl_stop = result
-        order_id = order_event["order_id"]
-        self._expected_prices[order_id] = order_event["expected_fill_price"]
-        self._bracket_prices[order_id] = (tp_price, sl_stop)
-        self._order_notionals[order_id] = order_event["notional_usd"]
-        logger.info("Entry order submitted by Loop B: %s", order_id[:8])
+    def _reject_entry(self,event,reason):
+        event["disposition"] = "REJECTED"
+        event["rejection_reason"] = reason
+        trade_logger.update_signal_disposition(event["event_id"],"REJECTED",reason)
+        logger.warning("Queued entry for %s rejected: %s",event.get("symbol"),reason)
 
-    def _execute_time_exit(self, intent: dict[str, Any]) -> None:
-        symbol = intent.get("symbol", "?")
-        pos = self._position_tracker.get(symbol)
-        if pos is None:
-            logger.info("Time exit: no open position for %s.", symbol)
-            return
-        logger.info("Time exit: cancelling bracket for %s (entry_order=%s).", symbol, pos.entry_order_id[:8])
-        order_manager.cancel_open_bracket(self._trading_client, pos.entry_order_id)
-        # Alpaca processes cancels asynchronously — retry with backoff until shares are available
-        for attempt in range(1, 4):
-            time.sleep(attempt)
-            if order_manager.submit_market_exit(self._trading_client, symbol, pos.qty):
+    @staticmethod
+    def _entry_intent_problem(event):
+        if event.get("decision") != "APPROVED" or not event.get("intent_id"):
+            return "INTENT_NOT_APPROVED"
+        try:
+            expires = datetime.datetime.fromisoformat(event["expires_at"])
+            if expires.tzinfo is None or expires.utcoffset() is None:
+                return "INVALID_INTENT_EXPIRY"
+        except (KeyError,TypeError,ValueError):
+            return "INVALID_INTENT_EXPIRY"
+        if datetime.datetime.now(_UTC) >= expires:
+            return "INTENT_EXPIRED"
+        return None
+
+    def _execute_entry(self,event):
+        with self._execution_lock:
+            config.load()
+            problem = self._entry_intent_problem(event)
+            if problem:
+                self._reject_entry(event,problem)
                 return
-            logger.warning("Time exit attempt %d/3 failed for %s — retrying.", attempt, symbol)
+            if config.DRY_RUN:
+                self._reject_entry(event,"DRY_RUN")
+                return
+            if not config.PAPER_TRADING:
+                self._reject_entry(event,"PAPER_TRADING_REQUIRED")
+                return
+            result = risk_checks.preflight_entry(self._risk_state)
+            if not result.passed:
+                self._reject_entry(event,result.rejection_reason)
+                return
+            try:
+                risk_snapshot = copy.copy(self._risk_state)
+                snapshot = risk_checks.refresh_entry_state(self._trading_client,risk_snapshot)
+                equity = float(snapshot.account.equity)
+            except Exception:
+                logger.exception("Cannot verify current broker risk state")
+                self._reject_entry(event,"BROKER_STATE_UNAVAILABLE")
+                return
+            result = risk_checks.check_entry(event,risk_snapshot,equity)
+            if not result.passed:
+                if result.rejection_reason == "DAILY_LIMIT":
+                    self._risk_state.halted = True
+                self._reject_entry(event,result.rejection_reason or "RISK_REJECTED")
+                return
+            problem = self._entry_intent_problem(event)
+            if problem:
+                self._reject_entry(event,problem)
+                return
+            if self._stop_event.is_set():
+                self._reject_entry(event,"SESSION_STOPPED")
+                return
+            if self._ws is not None and not self.is_ready():
+                self._reject_entry(event,"LOOP_B_NOT_READY")
+                return
+            try:
+                submission = order_manager.submit_bracket_entry(self._trading_client,event,
+                    risk_state=risk_snapshot,current_equity=equity,
+                    submission_guard=lambda: (not self._stop_event.is_set() and not self._risk_state.halted
+                        and (self._ws is None or self.is_ready()) and self._entry_intent_problem(event) is None))
+            except Exception:
+                self._ready.clear()
+                self._reconciled = False
+                self._recovery_requested.set()
+                event["disposition"] = "SUBMISSION_UNKNOWN"
+                event["rejection_reason"] = "BROKER_ACCEPTANCE_UNCONFIRMED"
+                trade_logger.update_signal_disposition(event["event_id"],event["disposition"],event["rejection_reason"])
+                logger.exception("Submission needs broker verification")
+                return
+            if submission is None:
+                self._reject_entry(event,"SUBMISSION_SKIPPED")
+                return
+            order,tp,stop = submission
+            self.register_pending_order(order["order_id"],tp,stop,order["expected_fill_price"],order["notional_usd"])
+            event["disposition"],event["rejection_reason"] = "SUBMITTED",None
+            trade_logger.update_signal_disposition(event["event_id"],"SUBMITTED")
+            if order.get("broker_snapshot"):
+                self._handle_order_update(recovery.as_event(order["broker_snapshot"]))
 
-    # ── WebSocket fill handlers ────────────────────────────────────────────────
+    def _execute_time_exit(self,intent):
+        with self._execution_lock:
+            position = self._position_tracker.get(intent.get("symbol","?"))
+            if position is None or position.entry_order_id in self._exit_pending:
+                return
+            result = risk_checks.check_exit(intent,self._risk_state,current_equity=0.0)
+            if not result.passed:
+                logger.error("Exit risk gate rejected: %s",result.details)
+                return
+            if order_manager.submit_market_exit(self._trading_client,position.symbol,position.qty,
+                    entry_order_id=position.entry_order_id,risk_state=self._risk_state,current_equity=0.0):
+                self._exit_pending.add(position.entry_order_id)
+            self._ready.clear()
+            self._reconciled = False
+            self._recovery_requested.set()
 
-    def _handle_fill(self, data: dict[str, Any]) -> None:
-        order = data.get("order", {})
-        order_id = order.get("id", "")
-        symbol = order.get("symbol", "")
-        side = order.get("side", "")
-        filled_qty = float(order.get("filled_qty", 0))
-        fill_price = float(order.get("filled_avg_price") or 0)
-        filled_at = data.get("timestamp", "")
-
-        logger.info("Fill: %s %s %.4f @ $%.4f", side, symbol, filled_qty, fill_price)
-
-        order_manager.on_fill_event(data, self._expected_prices)
-        # Clean up expected price after terminal fill
-        self._expected_prices.pop(order_id, None)
-
-        if side == "buy":
-            tp_price, sl_stop = self._bracket_prices.get(order_id, (0.0, 0.0))
-            notional = self._order_notionals.pop(order_id, config.MVP_POSITION_NOTIONAL_USD)
-            self._position_tracker.on_entry_fill(
-                symbol=symbol,
-                entry_order_id=order_id,
-                fill_price=fill_price,
-                qty=filled_qty,
-                notional_usd=notional,
-                stop_price=sl_stop,
-                take_profit=tp_price,
-                filled_at=filled_at,
-            )
+    def _handle_order_update(self,data,status=None):
+        with self._execution_lock:
+            order = recovery.snapshot(data.get("order",{}))
+            recovery.ensure_registered(self._trading_client,self._position_tracker,order)
+            oid = str(order.get("id") or "")
+            if order.get("legs"):
+                self._position_tracker.register_bracket_children(order,datetime.datetime.now(_UTC).isoformat())
+            params = recovery.protection(order)
+            if oid in self._bracket_prices:
+                params["take_profit"],params["stop_price"] = self._bracket_prices[oid]
+            if oid in self._order_notionals:
+                params["notional_usd"] = self._order_notionals[oid]
+            event = data.get("event")
+            states = {"fill":"filled","partial_fill":"partially_filled","cancelled":"canceled"}
+            effective_status = status or order.get("status") or states.get(event,event)
+            previous = self._position_tracker.get(order.get("symbol"))
+            applied = self._position_tracker.on_order_update({**data,"order":order},status=effective_status,**params)
             self._risk_state.set_open_positions(self._position_tracker.open_count())
+            if applied.status in TERMINAL:
+                self._bracket_prices.pop(oid,None)
+                self._expected_prices.pop(oid,None)
+                self._order_notionals.pop(oid,None)
+                if previous is not None and applied.side=="sell":
+                    self._exit_pending.discard(previous.entry_order_id)
+            if applied.delta_qty:
+                logger.info("Applied %s %s qty=%s price=%s realized_increment=%s feed=%s",
+                    applied.symbol,applied.side,applied.delta_qty,applied.delta_price,
+                    applied.realized_increment,applied.data_feed)
+                try:
+                    tg.send_raw(f"Fill: {applied.symbol} {applied.side} {applied.delta_qty:g} @ ${applied.delta_price:.4f} ({applied.data_feed})")
+                except Exception:
+                    logger.exception("Fill alert failed after ledger commit")
+            return applied
 
-        elif side == "sell":
-            pnl = self._position_tracker.on_exit_fill(
-                symbol=symbol,
-                exit_order_id=order_id,
-                exit_price=fill_price,
-                qty=filled_qty,
-                filled_at=filled_at,
-                reason="fill",
-            )
-            self._risk_state.set_open_positions(self._position_tracker.open_count())
-            if pnl is not None:
-                logger.info("Realized PnL for %s: $%.4f", symbol, pnl)
+    def _handle_fill(self,data):
+        return self._handle_order_update(data,"filled")
 
-    def _handle_partial_fill(self, data: dict[str, Any]) -> None:
-        order = data.get("order", {})
-        order_id = order.get("id", "")
-        symbol = order.get("symbol", "")
-        side = order.get("side", "")
-        filled_qty = float(order.get("filled_qty", 0))
-        fill_price = float(order.get("filled_avg_price") or 0)
-        filled_at = data.get("timestamp", "")
+    def _handle_partial_fill(self,data):
+        return self._handle_order_update(data,"partially_filled")
 
-        logger.info(
-            "Partial fill: %s %s %.4f of %.4f @ $%.4f",
-            side, symbol, filled_qty, float(order.get("qty", 0)), fill_price,
-        )
+    def _handle_cancel(self,data):
+        return self._handle_order_update(data,"canceled")
 
-        order_manager.on_fill_event(data, self._expected_prices)
+    def _handle_reject(self,data):
+        return self._handle_order_update(data,"rejected")
 
-        if side == "sell":
-            # Partial exit — reduces position qty, does not close
-            self._position_tracker.on_exit_fill(
-                symbol=symbol,
-                exit_order_id=order_id,
-                exit_price=fill_price,
-                qty=filled_qty,
-                filled_at=filled_at,
-                reason="partial_fill",
-            )
-            self._risk_state.set_open_positions(self._position_tracker.open_count())
-
-    def _handle_reject(self, data: dict[str, Any]) -> None:
-        order = data.get("order", {})
-        reason = (
-            order.get("reason")
-            or order.get("reject_reason")
-            or "broker_rejected"
-        )
-        symbol = order.get("symbol", "?")
-        oid = order.get("id", "")
-        logger.error("Order REJECTED: %s — %s", symbol, reason)
-        tg.send_raw(f"❌ Broker rejected order for {symbol}: {reason}")
-        if oid:
-            trade_logger.update_order_fill(oid, {
-                "filled_at": None, "filled_qty": 0, "actual_fill_price": None,
-                "slippage_pct": None, "fill_latency_ms": None, "partial_fill": 0,
-                "status": "rejected", "pnl_realized": None,
-            })
-            self._expected_prices.pop(oid, None)
-            self._bracket_prices.pop(oid, None)
-            self._order_notionals.pop(oid, None)
-
-    def _handle_cancel(self, data: dict[str, Any]) -> None:
-        order = data.get("order", {})
-        symbol = order.get("symbol", "?")
-        oid = order.get("id", "")
-        logger.info("Order canceled: %s (%s)", symbol, oid[:8] if oid else "?")
-        if oid:
-            trade_logger.update_order_fill(oid, {
-                "filled_at": None, "filled_qty": 0, "actual_fill_price": None,
-                "slippage_pct": None, "fill_latency_ms": None, "partial_fill": 0,
-                "status": "canceled", "pnl_realized": None,
-            })
-            self._expected_prices.pop(oid, None)
-            self._bracket_prices.pop(oid, None)
-            self._order_notionals.pop(oid, None)
-
-    def stop(self) -> None:
+    def stop(self):
         self._stop_event.set()
-        if self._ws:
+        self._ready.clear()
+        self._recovery_requested.set()
+        if self._ws is not None:
             self._ws.stop()
+        for thread in (self._consumer_thread,self._recovery_thread):
+            if thread is not None and thread is not threading.current_thread() and thread.ident is not None:
+                thread.join(timeout=10)
+                if thread.is_alive():
+                    raise RuntimeError(f"Execution worker {thread.name} did not stop")

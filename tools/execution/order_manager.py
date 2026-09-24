@@ -1,340 +1,373 @@
-"""
-Idempotent bracket order placement.
-Every order is identified by a deterministic client_order_id.
-Before submission, the broker is queried for that ID — duplicate submissions are blocked.
-
-MVP order policy (fixed, per plan):
-  Entry:     Limit order at bar close price, day TIF, extended hours OFF
-  Exit:      Bracket — TP limit + SL stop-limit attached to entry
-  Stop-loss: Stop-limit with limit 2 ticks below stop price
-  Duration:  day for all legs
-"""
+"""Durable paper-only submissions. Every order crosses deterministic risk gates."""
+import copy
 import datetime
+import hashlib
+import json
 import logging
-from typing import Any
+import math
+import threading
+import time
 
-from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderClass, OrderSide, OrderType, TimeInForce
-from alpaca.trading.requests import (
-    LimitOrderRequest,
-    MarketOrderRequest,
-    TakeProfitRequest,
-    StopLossRequest,
-)
-
+from alpaca.trading.requests import LimitOrderRequest, MarketOrderRequest, GetOrdersRequest
+from alpaca.trading.enums import QueryOrderStatus
 import config
 from tools.alerts import telegram_bot as tg
+from tools.execution import submission_journal as journal
+from tools.execution.submission_journal import AmbiguousSubmission, SubmissionIdentityError
 from tools.reporting import trade_logger
+from tools.risk import risk_checks
 
 logger = logging.getLogger(__name__)
-
-_TICK_SIZE = 0.01  # SPY minimum price increment
-_UTC = datetime.timezone.utc
-
-
-def make_client_order_id(symbol: str, signal_type: str, bar_timestamp: str) -> str:
-    """
-    Build a deterministic client_order_id that is safe to re-check on reconnect.
-    Format: {SYMBOL}_{YYYYMMDD}_{SIGNALTYPE}_{HHMM}
-    bar_timestamp is a required ISO8601 string — raises if malformed or empty.
-    """
-    if not bar_timestamp:
-        raise ValueError("bar_timestamp is required for deterministic client_order_id")
-    try:
-        dt = datetime.datetime.fromisoformat(bar_timestamp)
-        date_str = dt.strftime("%Y%m%d")
-        time_str = dt.strftime("%H%M")
-    except (ValueError, TypeError) as exc:
-        raise ValueError(
-            f"bar_timestamp '{bar_timestamp}' is not a valid ISO8601 string: {exc}"
-        ) from exc
-
-    return f"{symbol}_{date_str}_{signal_type}_{time_str}"
+UTC = datetime.timezone.utc
+_LOCK = threading.RLock()
+TERMINAL = {'filled','canceled','cancelled','expired','rejected','replaced'}
 
 
-def _already_submitted(client: TradingClient, client_order_id: str) -> bool:
-    """
-    Return True if Alpaca already has an order with this client_order_id.
-    Raises on API/network/auth errors — only swallows the "not found" case.
-    """
-    try:
-        order = client.get_order_by_client_id(client_order_id)
-        if order:
-            logger.info(
-                "Idempotency: order %s already exists (status=%s). Skipping.",
-                client_order_id, order.status,
-            )
-            return True
-    except Exception as exc:
-        exc_str = str(exc).lower()
-        # Alpaca returns 404 / "not found" when the order doesn't exist
-        if "not found" in exc_str or "404" in exc_str:
-            return False
-        # Any other error (auth, network, rate limit) should propagate
-        raise
-    return False
+def _value(value):
+    return str(getattr(value,'value',value)).split('.')[-1].lower()
 
 
-def _has_broker_exposure(client: TradingClient, symbol: str) -> bool:
-    """
-    True if the broker already holds a position in *symbol* or has any open order
-    for it. Used to block duplicate entries: the in-memory has_open() check in
-    Loop A can miss the window between submitting an entry and its fill (or a missed
-    WS fill can leave it stale). The broker is the source of truth. Errors propagate
-    — if we cannot verify broker state, we must not risk submitting a duplicate.
-    """
-    if any(p.symbol == symbol for p in client.get_all_positions()):
-        return True
-    if any(o.symbol == symbol for o in client.get_orders()):
-        return True
-    return False
+def _number(value):
+    if isinstance(value,bool):
+        raise ValueError('Invalid order number')
+    result = float(value)
+    if not math.isfinite(result) or result <= 0:
+        raise ValueError('Order price and quantity must be positive and finite')
+    return result
 
 
-def compute_qty(bar_price: float) -> int:
-    """
-    Fixed notional position sizing per plan.
-    Floor to whole shares — bracket orders require integer qty.
-    """
+def _paper(client):
     config.load()
-    if bar_price <= 0:
-        raise ValueError(f"bar_price must be positive, got {bar_price}")
-    return int(config.MVP_POSITION_NOTIONAL_USD / bar_price)
+    if not config.PAPER_TRADING:
+        raise RuntimeError('PAPER_TRADING_REQUIRED')
+    endpoint = getattr(client,'_base_url',None)
+    if isinstance(endpoint,str) and endpoint.rstrip('/') != 'https://paper-api.alpaca.markets':
+        raise RuntimeError('Broker client is not connected to the paper endpoint')
 
 
-def submit_bracket_entry(
-    client: TradingClient,
-    signal_event: dict[str, Any],
-    notional_usd: float | None = None,
-    is_smoke_test: bool = False,
-    alert_prefix: str = "",
-) -> tuple[dict[str, Any], float, float] | None:
-    """
-    Submit a bracket buy order (entry + TP + SL) to Alpaca.
+def make_client_order_id(symbol,signal_type,bar_timestamp):
+    stamp = datetime.datetime.fromisoformat(bar_timestamp)
+    if stamp.tzinfo is None:
+        raise ValueError('Bar timestamp must be timezone-aware')
+    stamp = stamp.astimezone(UTC)
+    return f'{symbol}_{stamp:%Y%m%d}_{signal_type}_{stamp:%H%M}'
 
-    Returns (order_event, tp_price, sl_stop) tuple so Loop B can store bracket
-    prices locally without relying on order["legs"] in trade update payloads.
-    Returns None on failure or duplicate.
 
-    The bracket order attaches:
-      - Take-profit limit leg at entry_price * (1 + TAKE_PROFIT_PCT)
-      - Stop-loss stop-limit leg at entry_price * (1 - STOP_LOSS_PCT),
-        limit 2 ticks below stop price
-    """
+def compute_qty(bar_price):
     config.load()
+    return int(_number(config.MVP_POSITION_NOTIONAL_USD)/_number(bar_price))
 
-    symbol = signal_event["symbol"]
-    bar_close = signal_event["bar_close"]
-    bar_timestamp = signal_event.get("bar_timestamp", "")
-    signal_event_id = signal_event["event_id"]
 
-    if bar_close <= 0:
-        logger.error("submit_bracket_entry: bar_close=%s is invalid for %s", bar_close, symbol)
-        return None
-
-    effective_notional = notional_usd if notional_usd is not None else config.MVP_POSITION_NOTIONAL_USD
-    order_type_tag = "SMOKE" if is_smoke_test else "ENTER"
-    client_order_id = make_client_order_id(symbol, order_type_tag, bar_timestamp)
-
-    # Idempotency check (same client_order_id / same bar)
-    if _already_submitted(client, client_order_id):
-        return None
-
-    # Duplicate-entry guard against the broker (source of truth). Covers the
-    # submit->fill window and missed WS fills that the in-memory has_open() check
-    # in Loop A cannot. Never open a second position in a symbol already held or
-    # with a working order.
-    if _has_broker_exposure(client, symbol):
-        logger.warning(
-            "submit_bracket_entry: broker already has a position or open order for %s "
-            "— skipping duplicate entry.", symbol,
-        )
-        return None
-
-    qty = int(effective_notional / bar_close)
-    if qty < 1:
-        logger.warning(
-            "submit_bracket_entry: computed qty=%d is zero for %s @ %.2f (notional=%.2f). "
-            "Increase MVP_POSITION_NOTIONAL_USD above the share price.",
-            qty, symbol, bar_close, effective_notional,
-        )
-        return None
-
-    limit_price = round(bar_close, 2)
-    tp_price = round(limit_price * (1 + config.TAKE_PROFIT_PCT), 2)
-    sl_stop = round(limit_price * (1 - config.STOP_LOSS_PCT), 2)
-    sl_limit = round(sl_stop - 2 * _TICK_SIZE, 2)
-
-    submitted_at = datetime.datetime.now(_UTC).isoformat()
-
+def _lookup(client,cid):
     try:
-        order = client.submit_order(
-            LimitOrderRequest(
-                symbol=symbol,
-                qty=qty,
-                side=OrderSide.BUY,
-                time_in_force=TimeInForce.DAY,
-                limit_price=limit_price,
-                order_class=OrderClass.BRACKET,
-                take_profit=TakeProfitRequest(limit_price=tp_price),
-                stop_loss=StopLossRequest(stop_price=sl_stop, limit_price=sl_limit),
-                client_order_id=client_order_id,
-                extended_hours=False,
-            )
-        )
+        order = client.get_order_by_client_id(cid)
     except Exception as exc:
-        logger.error("Order submission failed for %s: %s", symbol, exc)
-        tg.send_raw(f"❌ Order submission FAILED for {symbol}: {exc}")
-        return None
-
-    tg.alert_order_submitted(
-        client_order_id=client_order_id,
-        symbol=symbol,
-        side="buy",
-        qty=qty,
-        limit_price=limit_price,
-        notional=effective_notional,
-        prefix=alert_prefix,
-    )
-
-    order_event: dict[str, Any] = {
-        "order_id": str(order.id),
-        "client_order_id": client_order_id,
-        "signal_event_id": signal_event_id,
-        "symbol": symbol,
-        "data_feed": signal_event.get("data_feed", config.ALPACA_DATA_FEED),
-        "side": "buy",
-        "order_type": "bracket",
-        "qty": qty,
-        "notional_usd": effective_notional,
-        "is_smoke_test": int(is_smoke_test),
-        "limit_price": limit_price,
-        "stop_price": sl_stop,
-        "submitted_at": submitted_at,
-        "filled_at": None,
-        "filled_qty": None,
-        "partial_fill": 0,
-        "expected_fill_price": limit_price,
-        "actual_fill_price": None,
-        "slippage_pct": None,
-        "fill_latency_ms": None,
-        "status": str(order.status),
-        "broker_reject_reason": None,
-        "pnl_realized": None,
-    }
-
-    trade_logger.log_order(order_event)
-    logger.info("Bracket order submitted: %s qty=%.4f @ $%.2f", client_order_id, qty, limit_price)
-    return order_event, tp_price, sl_stop
-
-
-def cancel_open_bracket(client: TradingClient, order_id: str) -> bool:
-    """Cancel an open bracket order (time-based exit). Returns True on success."""
-    try:
-        client.cancel_order_by_id(order_id)
-        logger.info("Cancelled bracket order %s for time-based exit.", order_id[:8])
-        return True
-    except Exception as exc:
-        logger.error("Failed to cancel order %s: %s", order_id[:8], exc)
-        return False
-
-
-def submit_market_exit(client: TradingClient, symbol: str, qty: float) -> bool:
-    """Submit a market sell to close an open position (time-based exit)."""
-    try:
-        order = client.submit_order(
-            MarketOrderRequest(
-                symbol=symbol,
-                qty=int(qty),
-                side=OrderSide.SELL,
-                time_in_force=TimeInForce.DAY,
-            )
-        )
-        logger.info("Time exit: market sell submitted for %s qty=%d", symbol, int(qty))
-        tg.send_raw(f"⏱ <b>TIME EXIT</b> {symbol} — market sell {int(qty)} share(s) submitted.")
-
-        # Log the order so fill events have a row to update PnL against
-        submitted_at = (
-            order.submitted_at.isoformat()
-            if order.submitted_at
-            else datetime.datetime.now(_UTC).isoformat()
-        )
-        config.load()
-        trade_logger.log_order({
-            "order_id": str(order.id),
-            "client_order_id": str(order.client_order_id or order.id),
-            "signal_event_id": None,
-            "symbol": symbol,
-            "data_feed": config.ALPACA_DATA_FEED,
-            "side": "sell",
-            "order_type": "market",
-            "qty": int(qty),
-            "notional_usd": 0.0,
-            "limit_price": None,
-            "stop_price": None,
-            "submitted_at": submitted_at,
-            "filled_at": None,
-            "filled_qty": 0,
-            "partial_fill": 0,
-            "expected_fill_price": None,
-            "actual_fill_price": None,
-            "slippage_pct": None,
-            "fill_latency_ms": None,
-            "status": "submitted",
-            "broker_reject_reason": None,
-            "pnl_realized": None,
-        })
-        return True
-    except Exception as exc:
-        logger.error("Time exit: market sell failed for %s: %s", symbol, exc)
-        tg.send_raw(f"⚠️ <b>TIME EXIT FAILED</b> for {symbol}: {exc}")
-        return False
-
-
-def on_fill_event(fill_data: dict[str, Any], expected_price_map: dict[str, float]) -> None:
-    """
-    Called by Loop B when a fill event arrives from the WebSocket.
-    Updates the order record in the DB with actual fill data.
-    expected_price_map: {order_id -> expected_fill_price}
-    """
-    order = fill_data.get("order", {})
-    order_id = order.get("id", "")
-    filled_at = fill_data.get("timestamp", datetime.datetime.now(_UTC).isoformat())
-    filled_qty = float(order.get("filled_qty", 0))
-    actual_fill = float(order.get("filled_avg_price") or 0)
-    requested_qty = float(order.get("qty", 0))
-    partial = int(filled_qty < requested_qty)
-
-    expected = expected_price_map.get(order_id)
-    slippage_pct = None
-    if expected and expected > 0 and actual_fill > 0:
-        slippage_pct = round((actual_fill - expected) / expected * 100, 4)
-
-    submitted_str = order.get("submitted_at", "")
-    fill_latency_ms = None
-    if submitted_str and filled_at:
         try:
-            sub_dt = datetime.datetime.fromisoformat(submitted_str.replace("Z", "+00:00"))
-            fill_dt = datetime.datetime.fromisoformat(str(filled_at).replace("Z", "+00:00"))
-            fill_latency_ms = int((fill_dt - sub_dt).total_seconds() * 1000)
+            status = exc.status_code
+        except (AttributeError,TypeError):
+            status = None
+        if status == 404:
+            return None
+        raise
+    if order is None:
+        raise AmbiguousSubmission('Broker lookup returned no explicit order or 404')
+    return journal.plain(order)
+
+
+def _already_submitted(client,cid):
+    return _lookup(client,cid) is not None
+
+
+def _open_orders(client):
+    orders = client.get_orders(filter=GetOrdersRequest(status=QueryOrderStatus.OPEN,nested=False,limit=500))
+    if not isinstance(orders,list) or len(orders)>=500:
+        raise AmbiguousSubmission('Cannot establish complete working-order exposure')
+    return orders
+
+
+def _has_broker_exposure(client,symbol):
+    return any(p.symbol==symbol for p in client.get_all_positions()) or any(o.symbol==symbol for o in _open_orders(client))
+
+
+def _event(cid,symbol,side,qty,feed,*,signal_id=None,limit=None,stop=None,notional=0,smoke=False):
+    result = {key:None for key in trade_logger._ORDER_REQUIRED}
+    result.update(order_id='',client_order_id=cid,signal_event_id=signal_id,symbol=symbol,data_feed=feed,
+        side=side,order_type='bracket' if side=='buy' else 'market',qty=qty,notional_usd=notional,
+        limit_price=limit,stop_price=stop,submitted_at=datetime.datetime.now(UTC).isoformat(),
+        filled_qty=0,partial_fill=0,expected_fill_price=limit,status='accepted',is_smoke_test=int(smoke))
+    return result
+
+
+def adopt_update(order_dict,conn=None):
+    if not isinstance(order_dict.get('client_order_id'),str) or not order_dict.get('client_order_id'):
+        return None
+    return journal.acknowledge(order_dict,conn=conn)
+
+
+def _dispatch(client,cid,request_type,guard=None):
+    saved = journal.get(cid)
+    if saved['state']=='NOT_SENT':
+        return None
+    if saved['state'] in journal.UNRESOLVED or saved['state']=='ACKNOWLEDGED':
+        found = _lookup(client,cid)
+        if found is None:
+            raise AmbiguousSubmission('Dispatched order is not yet visible by its client ID')
+        journal.acknowledge(found)
+        return found
+    # This also recognizes a same-identity order from a prior process before
+    # crossing the send boundary. Unrelated symbol-only orders are never adopted.
+    found = _lookup(client,cid)
+    if found is not None:
+        journal.acknowledge(found)
+        return found
+    if guard is not None and not guard():
+        journal.retire_prepared(cid,'Execution approval/readiness expired before dispatch')
+        return None
+    if not journal.claim_dispatch(cid):
+        raise AmbiguousSubmission('Another worker owns the submission boundary')
+    try:
+        saved = journal.get(cid)
+        result = client.submit_order(request_type(**json.loads(saved['request_json'])))
+        payload = journal.plain(result)
+        journal.acknowledge(payload)
+        return payload
+    except Exception as exc:
+        journal.mark_ambiguous(cid,type(exc).__name__)
+        try:
+            found = _lookup(client,cid)
+            if found is not None:
+                journal.acknowledge(found)
+                return found
         except Exception:
             pass
+        raise AmbiguousSubmission('Submission acceptance requires broker verification') from exc
 
-    trade_logger.update_order_fill(order_id, {
-        "filled_at": filled_at,
-        "filled_qty": filled_qty,
-        "actual_fill_price": actual_fill,
-        "slippage_pct": slippage_pct,
-        "fill_latency_ms": fill_latency_ms,
-        "partial_fill": partial,
-        "status": "partially_filled" if partial else "filled",
-        "pnl_realized": None,  # computed at position close
-    })
 
-    tg.alert_fill(
-        symbol=order.get("symbol", "?"),
-        side=order.get("side", "?"),
-        qty=filled_qty,
-        fill_price=actual_fill,
-        expected_price=expected or actual_fill,
-        slippage_pct=slippage_pct or 0.0,
-    )
+def _approved(event):
+    if event.get('decision')!='APPROVED' or not event.get('intent_id'):
+        return False
+    try:
+        expiry = datetime.datetime.fromisoformat(event['expires_at'])
+        return expiry.tzinfo is not None and datetime.datetime.now(UTC)<expiry
+    except (ValueError,TypeError,KeyError):
+        return False
+
+
+def submit_bracket_entry(client,signal_event,notional_usd=None,is_smoke_test=False,alert_prefix='',
+                         *,risk_state=None,current_equity=None,submission_guard=None):
+    with _LOCK:
+        _paper(client)
+        if config.DRY_RUN or not _approved(signal_event):
+            return None
+        symbol = signal_event['symbol']
+        price = round(_number(signal_event['bar_close']),2)
+        notional = _number(config.MVP_POSITION_NOTIONAL_USD if notional_usd is None else notional_usd)
+        qty = int(notional/price)
+        if qty<1:
+            return None
+        target = round(price*(1+config.TAKE_PROFIT_PCT),2)
+        stop = round(price*(1-config.STOP_LOSS_PCT),2)
+        stop_limit = round(stop-0.02,2)
+        if not 0<stop_limit<stop<price<target:
+            raise ValueError('Invalid bracket prices')
+        cid = make_client_order_id(symbol,'SMOKE' if is_smoke_test else 'ENTER',signal_event['bar_timestamp'])
+        existing = journal.get(cid)
+        if existing is not None and existing['state']!='PREPARED':
+            if existing['state']=='NOT_SENT':
+                return None
+            found = _lookup(client,cid)
+            if found is None:
+                raise AmbiguousSubmission('Existing submission is not visible at broker')
+            row = journal.acknowledge(found)
+            metadata = json.loads(existing['metadata_json'])
+            return {**row,'broker_snapshot':found},metadata['take_profit'],metadata['stop_price']
+        if risk_state is None:
+            account = client.get_account()
+            risk_state = risk_checks.RiskState(float(account.last_equity))
+        state = copy.copy(risk_state)
+        preflight = risk_checks.preflight_entry(state)
+        if not preflight.passed:
+            return None
+        snap = risk_checks.refresh_entry_state(client,state)
+        for reserved in journal.pending_entry_reservations():
+            if reserved['client_order_id'] != cid:
+                state.reserve_entry(reserved['broker_order_id'] or 'client:'+reserved['client_order_id'],reserved['symbol'])
+        result = risk_checks.check_entry(signal_event,state,float(snap.account.equity),required_usd=qty*price)
+        if not result.passed:
+            if result.rejection_reason=='DAILY_LIMIT':
+                risk_state.halted=True
+            return None
+        if symbol in state._reserved_symbols or _has_broker_exposure(client,symbol):
+            return None
+        event = _event(cid,symbol,'buy',qty,signal_event.get('data_feed',config.ALPACA_DATA_FEED),
+            signal_id=signal_event['event_id'],limit=price,stop=stop,notional=notional,smoke=is_smoke_test)
+        request = dict(symbol=symbol,qty=qty,side='buy',time_in_force='day',limit_price=price,
+            order_class='bracket',take_profit={'limit_price':target},stop_loss={'stop_price':stop,'limit_price':stop_limit},
+            client_order_id=cid,extended_hours=False)
+        journal.prepare(cid,request,event,metadata={'take_profit':target,'stop_price':stop})
+        guard = lambda: (_approved(signal_event) and risk_checks.check_entry(signal_event,state,
+                         float(snap.account.equity),required_usd=qty*price).passed
+                         and (submission_guard is None or submission_guard()))
+        payload = _dispatch(client,cid,LimitOrderRequest,guard)
+        if payload is None:
+            return None
+        row = journal.acknowledge(payload)
+        try:
+            tg.alert_order_submitted(client_order_id=cid,symbol=symbol,side='buy',qty=qty,
+                                     limit_price=price,notional=notional,prefix=alert_prefix)
+        except Exception:
+            logger.exception('Submission alert failed after durable acknowledgement')
+        return {**row,'broker_snapshot':payload},target,stop
+
+
+def _parent(client,entry_id,symbol):
+    from tools.execution.recovery import fetch_order
+    with journal.transaction() as conn:
+        row = conn.execute('SELECT * FROM order_events WHERE order_id=?',(entry_id,)).fetchone()
+    parent = fetch_order(client,entry_id)
+    if (row is None or row['symbol']!=symbol or row['side']!='buy' or parent['symbol']!=symbol
+            or _value(parent['side'])!='buy' or _value(parent['order_class'])!='bracket'):
+        raise SubmissionIdentityError('Exit does not have a verified recorded entry parent')
+    return parent
+
+
+def cancel_open_bracket(client,order_id):
+    _paper(client)
+    from tools.execution.recovery import fetch_order
+    parent = fetch_order(client,order_id)
+    if _value(parent.get('side'))!='buy' or _value(parent.get('order_class'))!='bracket':
+        raise SubmissionIdentityError('Cancellation requires a bracket parent')
+    for leg in parent.get('legs') or []:
+        if (not leg.get('id') or leg.get('symbol')!=parent.get('symbol') or _value(leg.get('side'))!='sell'
+                or _value(leg.get('type')) not in {'limit','stop','stop_limit'}):
+            raise SubmissionIdentityError('Cannot cancel an unverified protective child')
+    for order in [parent,*(parent.get('legs') or [])]:
+        if _value(order['status']) not in TERMINAL:
+            try:
+                client.cancel_order_by_id(str(order['id']))
+            except Exception:
+                latest = fetch_order(client,str(order['id']))
+                if _value(latest['status']) not in TERMINAL:
+                    return False
+    return True
+
+
+def _exit_rows(entry_id):
+    return [row for row in journal.rows() if row['side']=='sell' and row['entry_order_id']==entry_id]
+
+
+def pending_exits():
+    with journal.transaction() as conn:
+        return [dict(row) for row in conn.execute("SELECT j.* FROM submission_journal j LEFT JOIN order_events o ON o.order_id=j.broker_order_id WHERE j.side='sell' AND (j.state IN ('PREPARED','SUBMITTING','AMBIGUOUS') OR (j.state='ACKNOWLEDGED' AND COALESCE(o.status,'accepted') NOT IN ('filled','canceled','expired','rejected','replaced')))")]
+
+
+def submit_market_exit(client,symbol,qty,*,entry_order_id=None,risk_state=None,current_equity=None):
+    with _LOCK:
+        _paper(client)
+        with journal.transaction() as conn:
+            positions = conn.execute("SELECT * FROM positions WHERE symbol=? AND status='open'",(symbol,)).fetchall()
+        if len(positions)!=1:
+            raise SubmissionIdentityError('Exit requires exactly one recorded open position')
+        position = positions[0]
+        entry_id = str(entry_order_id or position['entry_order_id'])
+        if entry_id != position['entry_order_id']:
+            raise SubmissionIdentityError('Exit parent does not match open position')
+        intent = {'symbol':symbol,'signal_type':'EXIT_TIME'}
+        if risk_state is None:
+            risk_state = risk_checks.RiskState(float(client.get_account().last_equity))
+        if not risk_checks.check_exit(intent,risk_state,current_equity or 0).passed:
+            return False
+        parent = _parent(client,entry_id,symbol)
+        prior = _exit_rows(entry_id)
+        prepared = next((row for row in prior if row['state']=='PREPARED'),None)
+        prior_sold = 0.0
+        for row in prior:
+            if row['state'] in {'PREPARED','NOT_SENT'}:
+                continue
+            actual = _lookup(client,row['client_order_id'])
+            if actual is None:
+                raise AmbiguousSubmission('Existing exit acceptance is unresolved')
+            journal.acknowledge(actual)
+            if _value(actual['status']) not in TERMINAL:
+                return True
+            prior_sold += float(actual.get('filled_qty') or 0)
+        if prepared is None:
+            generation = len(prior)
+            cid = 'EXIT_'+hashlib.sha256(entry_id.encode()).hexdigest()[:28]+f'_{generation}'
+            amount = _number(qty)
+            if amount != int(amount):
+                raise ValueError('Bracket position exit requires whole shares')
+            event = _event(cid,symbol,'sell',int(amount),position['data_feed'] or config.ALPACA_DATA_FEED)
+            request = dict(symbol=symbol,qty=int(amount),side='sell',time_in_force='day',client_order_id=cid)
+            prepared,_ = journal.prepare(cid,request,event,entry_order_id=entry_id)
+        cid = prepared['client_order_id']
+        if not cancel_open_bracket(client,entry_id):
+            return False
+        for attempt in range(5):
+            parent = _parent(client,entry_id,symbol)
+            members = [parent,*(parent.get('legs') or [])]
+            if all(_value(order['status']) in TERMINAL for order in members):
+                break
+            if attempt == 4:
+                return False
+            time.sleep(0.1)
+        legs = parent.get('legs') or []
+        if any(leg.get('symbol')!=symbol or _value(leg.get('side'))!='sell' for leg in legs):
+            raise SubmissionIdentityError('Protective child identity mismatch')
+        expected = float(parent.get('filled_qty') or 0)-sum(float(leg.get('filled_qty') or 0) for leg in legs)-prior_sold
+        broker_positions = [p for p in client.get_all_positions() if p.symbol==symbol]
+        if len(broker_positions)>1:
+            raise SubmissionIdentityError('Broker returned duplicate holdings')
+        actual = float(broker_positions[0].qty) if broker_positions else 0.0
+        if not math.isfinite(expected) or not math.isfinite(actual) or expected<0 or abs(actual-expected)>1e-8:
+            raise SubmissionIdentityError('Broker remainder is not explained by verified entry/exit executions')
+        if actual == 0:
+            journal.retire_prepared(cid,'Verified bracket has already closed the position')
+            return True
+        if actual != int(actual):
+            raise SubmissionIdentityError('Broker remainder is not a whole-share bracket position')
+        if abs(float(broker_positions[0].avg_entry_price)-float(parent['filled_avg_price']))>1e-4:
+            raise SubmissionIdentityError('Broker cost basis differs from verified entry')
+        if any(order.symbol==symbol for order in _open_orders(client)):
+            return False
+        journal.resize_prepared_exit(cid,int(actual))
+        if not risk_checks.check_exit(intent,risk_state,current_equity or 0).passed:
+            return False
+        payload = _dispatch(client,cid,MarketOrderRequest)
+        if payload is None:
+            return False
+        try:
+            tg.send_raw(f'Time exit submitted: {symbol}, {actual:g} shares ({position["data_feed"] or config.ALPACA_DATA_FEED})')
+        except Exception:
+            logger.exception('Exit alert failed after durable acknowledgement')
+        return True
+
+
+def recover_pending(client):
+    _paper(client)
+    result = []
+    for row in journal.rows({'PREPARED','SUBMITTING','AMBIGUOUS','ACKNOWLEDGED'}):
+        if row['state']=='PREPARED':
+            if row['side']=='buy':
+                journal.retire_prepared(row['client_order_id'],'Restart before dispatch; original approval is not reused')
+            continue
+        if row['state']=='ACKNOWLEDGED':
+            continue
+        order = _lookup(client,row['client_order_id'])
+        if order is None:
+            raise AmbiguousSubmission('Dispatched client ID still absent at broker; explicit recovery required')
+        journal.acknowledge(order)
+        result.append(order)
+    return result
+
+
+def resume_prepared_exits(client,risk_state):
+    _paper(client)
+    for row in pending_exits():
+        if row['state']=='PREPARED':
+            request = json.loads(row['request_json'])
+            submit_market_exit(client,row['symbol'],request['qty'],entry_order_id=row['entry_order_id'],risk_state=risk_state)
+
+
+def on_fill_event(fill_data,expected_price_map):
+    raise RuntimeError('Fill accounting must use PositionTracker.on_order_update atomically')

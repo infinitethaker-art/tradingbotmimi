@@ -1,17 +1,17 @@
 """
 Tests for reconciler orphan-order classification.
 
-Bug under test: a filled bracket entry leaves TP + SL child orders resting at the
-broker. Those child order IDs are never written to order_events (by design — see
-trade_logger.update_order_fill "bracket child order — expected"). The reconciler
-must NOT flag a held position's own protective legs as orphan orders, or it HALTs
-on every restart while any bracketed position is open.
+Regression: a filled bracket entry leaves TP + SL child orders resting at the
+broker. The read-only comparator can verify the exact parent/child relationship
+before recovery has registered an unfilled child. Unrelated orders on the same
+symbol still halt reconciliation; executed children require ledger replay.
 
-Run: .venv/Scripts/python.exe tests/test_reconciler_orphan_legs.py
+Run: .venv/Scripts/python.exe -m pytest tests/test_reconciler_orphan_legs.py
 """
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -27,12 +27,18 @@ class FakePos:
     def __init__(self, symbol, qty):
         self.symbol = symbol
         self.qty = str(qty)
+        self.avg_entry_price = '100'
 
 
 class FakeOrder:
     def __init__(self, oid, symbol):
         self.id = oid
         self.symbol = symbol
+        self.side = 'sell'
+        self.status = 'new'
+        self.qty = '2'
+        self.filled_qty = '0'
+        self.type = 'stop_limit' if '-sl-' in oid else 'limit'
 
 
 class FakeClient:
@@ -43,17 +49,19 @@ class FakeClient:
     def get_all_positions(self):
         return self._positions
 
-    def get_orders(self):
+    def get_orders(self, **kwargs):
         return self._orders
+
+    def get_order_by_id(self, oid, **kwargs):
+        assert oid == 'ENTRY1'
+        return SimpleNamespace(id=oid,symbol='AAPL',side='buy',order_class='bracket',
+                               legs=[order for order in self._orders if order.symbol=='AAPL'])
 
 
 # ── Test harness ────────────────────────────────────────────────────────────
 def _fresh_db():
-    fd, path = tempfile.mkstemp(suffix=".db")
-    os.close(fd)
-    trade_logger._DB_PATH = path
     trade_logger.init_db()
-    return path
+    return trade_logger._DB_PATH
 
 
 def _insert_open_position(symbol, entry_order_id, qty):

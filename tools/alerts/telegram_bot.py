@@ -242,8 +242,11 @@ def daily_report(summary: dict) -> bool:
         f"Signals:   {summary.get('total_signals', 0)}\n"
         f"Taken:     {summary.get('taken', 0)}\n"
         f"Rejected:  {summary.get('rejected', 0)}\n"
+        f"Broker rejected orders: {summary.get('broker_rejected', 0)}\n"
+        f"Feed: {_esc(', '.join(summary.get('data_feeds', [])) or 'unavailable')}\n"
         f"Fills:     {summary.get('fills', 0)}\n"
-        f"PnL:       {sign}${pnl:.2f}"
+        f"Recorded realized PnL: {sign}${pnl:.2f}\n"
+        f"Closures needing reconciliation: {summary.get('unresolved_closed_positions', 0)}"
     )
     return _send(text)
 
@@ -267,8 +270,11 @@ def send_midday_status(symbol: str, summary: dict, position) -> bool:
         f"🕛 <b>MID-SESSION — 12:00 ET</b>\n"
         f"Scans:      {scans}\n"
         f"Signals:    {taken} taken | {rejected} rejected\n"
+        f"Broker rejected orders: {summary.get('broker_rejected', 0)}\n"
+        f"Feed: {_esc(', '.join(summary.get('data_feeds', [])) or 'unavailable')}\n"
         f"Position:   {pos_str}\n"
-        f"PnL:        {sign}${pnl:.2f}\n"
+        f"Recorded realized PnL: {sign}${pnl:.2f}\n"
+        f"Closures needing reconciliation: {summary.get('unresolved_closed_positions', 0)}\n"
         f"Bot running."
     )
     return _send(text)

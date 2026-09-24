@@ -144,6 +144,13 @@ def init_db() -> None:
                 status          TEXT DEFAULT 'open'
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS session_risk (
+                trading_date_et TEXT PRIMARY KEY,
+                data_feed TEXT NOT NULL,
+                session_start_equity REAL NOT NULL
+            )
+        """)
         # Migration guards for existing databases
         for ddl in (
             "ALTER TABLE signal_events ADD COLUMN trading_date_et TEXT",
@@ -241,6 +248,35 @@ def log_order(event: dict[str, Any]) -> None:
     logger.debug("Order logged: %s %s %s", event["order_id"][:8], event["symbol"], event["status"])
 
 
+def update_signal_disposition(event_id: str, disposition: str, reason: str | None = None) -> None:
+    """Record queue/submission outcomes without erasing a confirmed submission."""
+    with _conn() as conn:
+        conn.execute(
+            """UPDATE signal_events SET disposition=?, rejection_reason=?
+               WHERE event_id=? AND NOT (
+                   disposition='SUBMITTED' AND EXISTS (
+                       SELECT 1 FROM order_events WHERE signal_event_id=event_id
+                   )
+               )""",
+            (disposition, reason, event_id),
+        )
+
+
+def session_risk_baseline(date: str, equity: float, data_feed: str) -> tuple[float, bool]:
+    """Retain the first daily baseline and any logged daily halt across restarts."""
+    import math
+    if not math.isfinite(equity) or equity <= 0 or data_feed not in ("iex", "sip", "delayed_sip"):
+        raise ValueError("Session baseline requires positive finite equity and a labelled feed")
+    datetime.date.fromisoformat(date)
+    with _conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO session_risk VALUES (?, ?, ?)", (date, data_feed, equity))
+        baseline = conn.execute("SELECT session_start_equity FROM session_risk WHERE trading_date_et=?",
+                                (date,)).fetchone()[0]
+        halted = conn.execute("SELECT 1 FROM signal_events WHERE trading_date_et=? "
+                              "AND rejection_reason='DAILY_LIMIT' LIMIT 1", (date,)).fetchone()
+    return float(baseline), halted is not None
+
+
 def update_order_fill(order_id: str, fill_data: dict[str, Any]) -> None:
     """Update fill details after a WebSocket fill event arrives."""
     with _conn() as conn:
@@ -285,22 +321,36 @@ def daily_summary(date: str | None = None) -> dict[str, Any]:
             """,
             (date,),
         ).fetchone()
-        pnl_row = conn.execute(
-            """
-            SELECT COALESCE(SUM(pnl_realized), 0) as total_pnl,
-                   COUNT(*) as fills
-            FROM order_events
-            WHERE trading_date_et = ? AND status='filled'
-              AND (is_smoke_test IS NULL OR is_smoke_test = 0)
-            """,
-            (date,),
+        orders = conn.execute(
+            """SELECT COUNT(DISTINCT CASE WHEN side='buy' AND filled_qty>0
+                                         THEN order_id END) AS taken,
+                      COUNT(CASE WHEN filled_qty>0 THEN 1 END) AS fills,
+                      COUNT(CASE WHEN status='rejected' THEN 1 END) AS broker_rejected
+               FROM order_events WHERE trading_date_et=?
+                 AND COALESCE(is_smoke_test,0)=0""", (date,)
         ).fetchone()
+        closed = conn.execute(
+            """SELECT p.closed_at, p.pnl_realized, o.data_feed, o.is_smoke_test
+               FROM positions p LEFT JOIN order_events o ON o.order_id=p.entry_order_id
+               WHERE p.status='closed'"""
+        ).fetchall()
+        feeds = conn.execute(
+            """SELECT DISTINCT data_feed FROM signal_events
+               WHERE trading_date_et=? AND COALESCE(is_smoke_test,0)=0
+               UNION SELECT DISTINCT data_feed FROM order_events
+               WHERE trading_date_et=? AND COALESCE(is_smoke_test,0)=0""", (date, date)
+        ).fetchall()
+    session_closed = [p for p in closed if _trading_date_et(p["closed_at"]) == date
+                      and not p["is_smoke_test"]]
+    unresolved = sum(p["pnl_realized"] is None or p["data_feed"] is None for p in session_closed)
+    realized = sum(float(p["pnl_realized"]) for p in session_closed
+                   if p["pnl_realized"] is not None and p["data_feed"] is not None)
     return {
-        "date": date,
-        "total_scans": row["total_scans"],
-        "total_signals": row["total_signals"],
-        "taken": row["taken"],
-        "rejected": row["rejected"],
-        "fills": pnl_row["fills"],
-        "total_pnl": round(pnl_row["total_pnl"], 4),
+        "date": date, "total_scans": row["total_scans"], "total_signals": row["total_signals"],
+        "submitted": row["taken"], "taken": orders["taken"], "rejected": row["rejected"],
+        "broker_rejected": orders["broker_rejected"], "fills": orders["fills"],
+        "total_pnl": round(realized, 4), "pnl_source": "closed_positions",
+        "unresolved_closed_positions": unresolved,
+        "data_feeds": sorted({r["data_feed"] for r in feeds} |
+                             {p["data_feed"] for p in session_closed if p["data_feed"]}),
     }

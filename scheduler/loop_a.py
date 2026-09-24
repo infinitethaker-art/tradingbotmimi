@@ -9,6 +9,7 @@ Does NOT place orders. Orders are placed by Loop B when it consumes from the que
 If Loop A crashes, Loop B continues protecting existing positions.
 """
 import datetime
+import copy
 import json
 import logging
 import os
@@ -31,18 +32,16 @@ ET = ZoneInfo("America/New_York")
 _UTC = datetime.timezone.utc
 
 _INTENT_PATH = os.path.join(os.path.dirname(__file__), "../db/pending_intent.json")
+_APPROVAL_LOCK = threading.Lock()
 
 
 def _write_intent(signal_event: dict, intent_id: str) -> None:
     """Publish a pending intent file for human inspection via approve.py."""
     os.makedirs(os.path.dirname(_INTENT_PATH), exist_ok=True)
-    expires_at = (
-        datetime.datetime.now(_UTC) + datetime.timedelta(seconds=config.MANUAL_APPROVAL_WINDOW_SEC)
-    ).isoformat()
     intent = {
         **signal_event,
         "intent_id": intent_id,
-        "expires_at": expires_at,
+        "expires_at": signal_event["expires_at"],
         "decision": "PENDING",
     }
     tmp_path = _INTENT_PATH + ".tmp"
@@ -69,6 +68,8 @@ def _wait_for_approval(signal_event: dict) -> str:
         try:
             with open(_INTENT_PATH) as f:
                 intent = json.load(f)
+            if intent.get("intent_id") != signal_event.get("intent_id"):
+                return "REJECTED"
             decision = intent.get("decision", "PENDING")
             if decision in ("APPROVED", "REJECTED"):
                 return decision
@@ -147,6 +148,22 @@ class LoopA:
         # Generate signal (purely technical — no time-window gating in signal engine)
         signal_event = sig.evaluate(feat_series, quote, context)
 
+        # A completed but stale bar is still unusable for a new entry. Sparse
+        # feeds and outages must not replay yesterday's technical signal today.
+        if signal_event["signal_type"] == "ENTER_LONG":
+            try:
+                bar_start = datetime.datetime.fromisoformat(signal_event["bar_timestamp"])
+                expected_end = data_feed._last_completed_bar_end(15)
+                current = (bar_start.tzinfo is not None and
+                           bar_start + datetime.timedelta(minutes=15) == expected_end)
+            except (KeyError, TypeError, ValueError):
+                current = False
+            if not current:
+                signal_event["disposition"] = "REJECTED"
+                signal_event["rejection_reason"] = "STALE_BAR"
+                trade_logger.log_signal(signal_event)
+                return
+
         # Handle DRY_RUN before touching risk checks
         if config.DRY_RUN:
             signal_event["disposition"] = "DRY_RUN"
@@ -165,17 +182,23 @@ class LoopA:
                 logger.info("ENTER_LONG %s rejected: position already open.", symbol)
                 return
 
-            from alpaca.trading.client import TradingClient
-            trading_client = TradingClient(
-                config.ALPACA_API_KEY, config.ALPACA_SECRET_KEY, paper=config.PAPER_TRADING
-            )
-            account = trading_client.get_account()
-            current_equity = float(account.equity)
-
-            # Sync open position count from tracker before risk check (thread-safe for multi-symbol)
-            self._risk_state.set_open_positions(self._position_tracker.open_count())
-
-            result = risk_checks.check_entry(signal_event, self._risk_state, current_equity)
+            from tools.execution.client import paper_client
+            trading_client = paper_client()
+            preflight = risk_checks.preflight_entry(self._risk_state)
+            current_equity = self._risk_state.session_start_equity
+            if not preflight.passed:
+                result = preflight
+            else:
+                try:
+                    risk_snapshot = copy.copy(self._risk_state)
+                    snapshot = risk_checks.refresh_entry_state(trading_client, risk_snapshot)
+                    current_equity = float(snapshot.account.equity)
+                    result = risk_checks.check_entry(signal_event, risk_snapshot, current_equity)
+                    if result.rejection_reason == 'DAILY_LIMIT':
+                        self._risk_state.halted = True
+                except Exception:
+                    logger.exception('Cannot verify broker risk state for signal')
+                    result = risk_checks.RiskResult(False, 'BROKER_STATE_UNAVAILABLE', 'Broker refresh failed')
             risk_checks.apply_result(signal_event, result)
 
             if result.passed:
@@ -189,17 +212,38 @@ class LoopA:
 
                 intent_id = str(uuid.uuid4())
                 logger.info("ENTER_LONG signal for %s — publishing intent %s.", symbol, intent_id[:8])
-                _write_intent(signal_event, intent_id)
-                tg.alert_signal(signal_event)
-
-                decision = _wait_for_approval(signal_event)
-                _clear_intent()
+                signal_event.update({
+                    "intent_id": intent_id,
+                    "expires_at": (datetime.datetime.now(_UTC) + datetime.timedelta(
+                        seconds=config.MANUAL_APPROVAL_WINDOW_SEC)).isoformat(),
+                })
+                if config.AUTO_EXECUTE:
+                    tg.alert_signal(signal_event)
+                    decision = "APPROVED"
+                elif not _APPROVAL_LOCK.acquire(blocking=False):
+                    signal_event["disposition"] = "REJECTED"
+                    signal_event["rejection_reason"] = "MANUAL_APPROVAL_BUSY"
+                    trade_logger.log_signal(signal_event)
+                    return
+                else:
+                    try:
+                        _write_intent(signal_event, intent_id)
+                        tg.alert_signal(signal_event)
+                        decision = _wait_for_approval(signal_event)
+                    finally:
+                        _clear_intent()
+                        _APPROVAL_LOCK.release()
 
                 if decision == "APPROVED":
                     tg.alert_intent_approved(symbol, "ENTER_LONG")
+                    signal_event["decision"] = "APPROVED"
+                    signal_event["disposition"] = "QUEUED"
+                    # Commit the parent record before the consumer can submit
+                    # and write an order with this signal's foreign key.
+                    trade_logger.log_signal(signal_event)
                     # Put onto the queue for Loop B to execute
                     try:
-                        self._intent_queue.put_nowait(signal_event)
+                        self._intent_queue.put_nowait(dict(signal_event))
                         logger.info("Intent queued for Loop B execution: %s", intent_id[:8])
                     except queue.Full:
                         logger.warning(
@@ -208,6 +252,9 @@ class LoopA:
                         )
                         signal_event["disposition"] = "REJECTED"
                         signal_event["rejection_reason"] = "QUEUE_FULL"
+                        trade_logger.update_signal_disposition(
+                            signal_event["event_id"], "REJECTED", "QUEUE_FULL")
+                    return
 
                 elif decision == "REJECTED":
                     tg.alert_intent_rejected_by_user(symbol, "ENTER_LONG")
@@ -265,17 +312,15 @@ class LoopA:
     def _send_daily_session_start(self, symbol: str) -> None:
         """Fetch fresh equity and send the session-start Telegram for a new trading day."""
         try:
-            from alpaca.trading.client import TradingClient
-            trading_client = TradingClient(
-                config.ALPACA_API_KEY, config.ALPACA_SECRET_KEY, paper=config.PAPER_TRADING
-            )
+            from tools.execution.client import paper_client
+            trading_client = paper_client()
             account = trading_client.get_account()
             equity = float(account.equity)
             today = datetime.datetime.now(ET).date()
             close_time = market_calendar.market_close_time(today)
             tg.alert_session_start(
                 equity=equity,
-                loss_limit=equity * 0.03,
+                loss_limit=self._risk_state.daily_loss_limit_usd,
                 symbols=config.WATCHLIST,
                 market_close=close_time.strftime("%H:%M"),
                 feed=config.ALPACA_DATA_FEED,

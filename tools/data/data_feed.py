@@ -83,6 +83,10 @@ def fetch_bars(
 
     if end is None:
         end = _last_completed_bar_end(bar_minutes)
+    if n_bars < 1 or bar_minutes < 1:
+        raise ValueError("n_bars and bar_minutes must be positive")
+    if end.tzinfo is None:
+        raise ValueError("end must be timezone-aware")
 
     # bar_minutes * n_bars * 10 minutes of lookback (~5 calendar days).
     # Multiplier of 3 (37.5h) was too short to span a weekend — Monday morning
@@ -121,7 +125,14 @@ def fetch_bars(
         return []
 
     result = []
-    for bar in raw_bars[-n_bars:]:
+    # Alpaca's end is inclusive and timestamps identify bar starts. A bar at
+    # the requested boundary has just opened; it must never reach indicators.
+    completed = sorted(
+        (bar for bar in raw_bars
+         if bar.timestamp + datetime.timedelta(minutes=bar_minutes) <= end),
+        key=lambda bar: bar.timestamp,
+    )
+    for bar in completed[-n_bars:]:
         result.append(
             {
                 "symbol": symbol,
