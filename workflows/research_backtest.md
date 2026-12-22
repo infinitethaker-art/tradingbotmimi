@@ -27,16 +27,17 @@ The research environment is fully isolated from the production execution path.
    df.to_csv('.tmp/signal_outcomes.csv', index=False)
    ```
 
-2. Open `research/notebooks/walk_forward.ipynb`
-   - Load `.tmp/signal_outcomes.csv`
-   - **Do NOT import from tools/ — reimplement indicators in the notebook**
-   - Set aside the most recent 4 weeks as the out-of-sample test period
+2. Set up the backtest with `research/backtest/validation.py`
+   - Commands and data manifests: `research/notebooks/2026-09-08_validation_runbook.md`
+   - **Do NOT import from tools/ — reimplement indicators in `research/`**
+   - It holds back the most recent 4 weeks as an untouched final test. Keep it that way
+   - `.tmp/signal_outcomes.csv` from step 1 is for the rejected-trade review in step 4
 
 3. Run walk-forward validation
    - In-sample period: compute optimal parameter range
    - Out-of-sample period: apply those parameters without re-fitting
    - Compare Sharpe ratio, win rate, max drawdown in both periods
-   - If out-of-sample Sharpe degrades by more than 30%, the strategy is overfit
+   - If out-of-sample Sharpe is below 0.8 × in-sample Sharpe, treat the strategy as overfit (same limit as the checklist below)
 
 4. Evaluate rejected trades
    - Simulate: what would have happened if the rejected signal was taken?

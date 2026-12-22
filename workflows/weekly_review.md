@@ -63,7 +63,7 @@ Sunday morning, or Friday after close. Budget 30–45 minutes.
 
 8. If a parameter change is warranted:
    - Write a hypothesis: "Narrowing RSI range to 40–60 may reduce false entries"
-   - Run backtests in `research/notebooks/walk_forward.ipynb`
+   - Run backtests by following `workflows/research_backtest.md`
    - Only update `config.py` after 4+ weeks of evidence
 
 ## Output

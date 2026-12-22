@@ -7,7 +7,7 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 ## Absolute rules
 - Never generate or suggest trade orders directly. All orders flow through `tools/risk/risk_checks.py` first.
 - Never modify any file in `tools/execution/` or `tools/risk/` without explicit user approval.
-- Never suggest going live before the Phase 5 checklist in the plan is fully complete.
+- Never suggest going live before the Phase 5 checklist is fully complete. That checklist has never been written (checked 2026-12-22), so this bar can't be met until Meet has approved one.
 - Always confirm `PAPER_TRADING=true` in the environment that will actually execute the workflow. For the deployed bot that means the Railway service configuration and its startup log — local `.env` is not evidence of production configuration.
 - When summarizing performance, always report rejected trades alongside taken trades.
 - When recommending parameter changes, state the backtest evidence and the out-of-sample period.
@@ -20,7 +20,7 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 - Meet is in the UK. When reasoning about US market hours, use `America/New_York` and the actual date rather than a fixed UK→ET offset — the UK and US change clocks on different dates. (Agent reasoning only; the code is already timezone-aware.)
 
 ## What to do when asked to "improve the strategy"
-1. Read the most recent weekly report from `db/`
+1. Read the most recent weekly report in `research/weekly/`, and anything newer in `research/notebooks/`
 2. Pull the rejected trade log from SQLite
 3. Identify specific underperformance patterns with data
 4. Propose parameter changes with backtest evidence
@@ -34,6 +34,8 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 - Backtesting: run `workflows/research_backtest.md`
 
 ## Incident response
+
+**Nothing is deployed right now.** The Railway trial expired (found 2026-09-14), so a silent bot is expected until Meet pays for hosting. To resume paper trading, follow `research/notebooks/2026-09-14_deployment_recovery.md`. The rest of this section applies once it is running again.
 
 **The deployed bot runs on Railway, not locally.** When diagnosing live behaviour, the Railway logs, Railway service variables and the database on the Railway volume (`/app/db`) are authoritative. Local `db/` (`trades.db`, `bot.log`, `heartbeat.txt`) and local `.env` are development state that has diverged from production before. Never infer live configuration or live incident state from them.
 
