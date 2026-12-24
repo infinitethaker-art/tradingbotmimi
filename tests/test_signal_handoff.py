@@ -114,3 +114,48 @@ def test_confirmed_submission_cannot_be_downgraded_by_duplicate_delivery(scanner
     trade_logger.update_signal_disposition("s","REJECTED","SUBMISSION_SKIPPED")
     with trade_logger._conn() as conn:
         assert conn.execute("SELECT disposition FROM signal_events").fetchone()[0]=="SUBMITTED"
+
+
+def _tick(tracker, equity=10000):
+    state = RiskState(equity)
+    intents = queue.Queue()
+    loop_a.LoopA(state, tracker, intents).tick("SPY")
+    with trade_logger._conn() as conn:
+        row = dict(conn.execute("SELECT * FROM signal_events WHERE event_id='signal'").fetchone())
+    return row, intents
+
+
+def test_a_failed_quote_does_not_lose_the_scan(scanner, monkeypatch):
+    monkeypatch.setattr(loop_a.data_feed, "fetch_latest_quote", Mock(side_effect=TimeoutError()))
+    row, intents = _tick(scanner)
+    assert row["disposition"] == "QUEUED" and intents.qsize() == 1
+
+
+def test_size_below_one_share_is_rejected_before_approval(scanner, monkeypatch):
+    monkeypatch.setenv("MVP_POSITION_NOTIONAL_USD", "99")
+    approved = Mock()
+    monkeypatch.setattr(loop_a.tg, "alert_intent_approved", approved)
+    row, intents = _tick(scanner)
+    assert row["rejection_reason"] == "NOTIONAL_BELOW_ONE_SHARE"
+    assert intents.empty() and not approved.called
+
+
+def test_session_pnl_is_recorded_with_the_signal(scanner):
+    row, _ = _tick(scanner, equity=10050)
+    assert row["session_pnl_at_signal"] == pytest.approx(-50)
+
+
+@pytest.mark.parametrize("stopping, alerts", [(False, 1), (True, 0)])
+def test_a_crash_alerts_once_and_still_propagates(monkeypatch, stopping, alerts):
+    import threading
+    from scheduler import main as service
+    flag = threading.Event()
+    if stopping:
+        flag.set()
+    sent = Mock()
+    monkeypatch.setattr(service, "_SERVICE_STOP", flag)
+    monkeypatch.setattr(service, "main", Mock(side_effect=RuntimeError("boom")))
+    monkeypatch.setattr(service.tg, "send_raw", sent)
+    with pytest.raises(RuntimeError, match="boom"):
+        service._run_session_or_alert()
+    assert sent.call_count == alerts

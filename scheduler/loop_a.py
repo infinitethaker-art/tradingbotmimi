@@ -100,11 +100,6 @@ class LoopA:
         self._intent_queue = intent_queue  # shared queue to Loop B
         self._ws_client = ws_client
         self._session_pnl = 0.0
-        # Track which dates have already had session-start / noon ping sent.
-        # Initialised to today so we don't duplicate what main.py sends at startup.
-        _today = datetime.datetime.now(ET).date()
-        self._session_alerted_date = _today
-        self._noon_alerted_date = _today
 
     def tick(self, symbol: str) -> None:
         """Run one signal evaluation cycle for *symbol*."""
@@ -133,8 +128,12 @@ class LoopA:
             logger.warning("Insufficient feature rows for %s. Skipping.", symbol)
             return
 
-        # Fetch quote for spread logging
-        quote = data_feed.fetch_latest_quote(symbol)
+        # The quote is only recorded, never used to decide, so losing it must not lose the scan.
+        try:
+            quote = data_feed.fetch_latest_quote(symbol)
+        except Exception as exc:
+            logger.warning("Quote unavailable for %s; scanning without it: %s", symbol, exc)
+            quote = {}
 
         # Build session context
         context = {
@@ -182,6 +181,17 @@ class LoopA:
                 logger.info("ENTER_LONG %s rejected: position already open.", symbol)
                 return
 
+            # Bracket orders need whole shares. Say so here instead of announcing an
+            # approval that the order layer then silently drops.
+            price = signal_event.get("bar_close")
+            if price and config.MVP_POSITION_NOTIONAL_USD < price:
+                signal_event["disposition"] = "REJECTED"
+                signal_event["rejection_reason"] = "NOTIONAL_BELOW_ONE_SHARE"
+                trade_logger.log_signal(signal_event)
+                logger.warning("ENTER_LONG %s rejected: $%.2f buys no whole share at $%.2f.",
+                               symbol, config.MVP_POSITION_NOTIONAL_USD, price)
+                return
+
             from tools.execution.client import paper_client
             trading_client = paper_client()
             preflight = risk_checks.preflight_entry(self._risk_state)
@@ -193,6 +203,8 @@ class LoopA:
                     risk_snapshot = copy.copy(self._risk_state)
                     snapshot = risk_checks.refresh_entry_state(trading_client, risk_snapshot)
                     current_equity = float(snapshot.account.equity)
+                    self._session_pnl = current_equity - self._risk_state.session_start_equity
+                    signal_event["session_pnl_at_signal"] = self._session_pnl
                     result = risk_checks.check_entry(signal_event, risk_snapshot, current_equity)
                     if result.rejection_reason == 'DAILY_LIMIT':
                         self._risk_state.halted = True
@@ -309,37 +321,6 @@ class LoopA:
             except queue.Full:
                 logger.warning("Intent queue full — could not queue EXIT_TIME for %s.", symbol)
 
-    def _send_daily_session_start(self, symbol: str) -> None:
-        """Fetch fresh equity and send the session-start Telegram for a new trading day."""
-        try:
-            from tools.execution.client import paper_client
-            trading_client = paper_client()
-            account = trading_client.get_account()
-            equity = float(account.equity)
-            today = datetime.datetime.now(ET).date()
-            close_time = market_calendar.market_close_time(today)
-            tg.alert_session_start(
-                equity=equity,
-                loss_limit=self._risk_state.daily_loss_limit_usd,
-                symbols=config.WATCHLIST,
-                market_close=close_time.strftime("%H:%M"),
-                feed=config.ALPACA_DATA_FEED,
-            )
-            logger.info("Daily session-start alert sent for %s.", today)
-        except Exception as exc:
-            logger.error("Daily session-start alert failed: %s", exc)
-
-    def _send_noon_ping(self, symbol: str) -> None:
-        """Send mid-session Telegram ping."""
-        try:
-            from tools.reporting.trade_logger import daily_summary
-            summary = daily_summary()
-            pos = self._position_tracker.get(symbol)
-            tg.send_midday_status(symbol, summary, pos)
-            logger.info("Mid-session ping sent.")
-        except Exception as exc:
-            logger.error("Mid-session ping failed: %s", exc)
-
     def run(self, symbol: str, stop_event: threading.Event | None = None) -> None:
         """Blocking run loop. Sleeps to next bar boundary between ticks."""
         if stop_event is None:
@@ -351,18 +332,6 @@ class LoopA:
             today = now.date()
 
             if market_calendar.is_trading_day(today):
-                open_time = market_calendar.market_open_time(today)
-
-                # Daily session-start alert (skips startup day — main.py already sent it)
-                if today != self._session_alerted_date and now >= open_time:
-                    self._send_daily_session_start(symbol)
-                    self._session_alerted_date = today
-
-                # Noon mid-session ping (skips startup day — main.py thread handles it)
-                if today != self._noon_alerted_date and now.hour >= 12:
-                    self._send_noon_ping(symbol)
-                    self._noon_alerted_date = today
-
                 try:
                     self.tick(symbol)
                 except Exception as exc:

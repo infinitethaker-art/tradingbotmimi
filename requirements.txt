@@ -1,19 +1,13 @@
-# Versions used by the release check; update constraints with a tested rebuild.
+# Exact tested versions live in requirements-constraints.txt.
 -c requirements-constraints.txt
 
-# Broker
-alpaca-py>=0.35.0
+# Research package (quant/)
+numpy
+pandas
+pandas-market-calendars
+python-dotenv
+requests
 
-# Data
-pandas>=2.0.0
-numpy>=1.26.0
-pandas-market-calendars>=4.3.1
-
-# Config
-python-dotenv>=1.0.0
-
-# Alerts
-requests>=2.31.0
-
-# Utilities
-websocket-client>=1.7.0
+# Retired intraday bot (scheduler/, tools/)
+alpaca-py
+websocket-client

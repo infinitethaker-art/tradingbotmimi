@@ -206,7 +206,7 @@ def walk_forward(trials: pd.DataFrame, minimum_years: int = 3) -> tuple[pd.Serie
     """Each year, hold whichever variant had the best Sharpe on all earlier data."""
     pieces, chosen = [], {}
     first = trials.index[0] + pd.DateOffset(years=minimum_years)
-    for year in range(first.year + (first.dayofyear > 1), trials.index[-1].year + 1):
+    for year in range(first.year + (first.day_of_year > 1), trials.index[-1].year + 1):
         history = trials[trials.index.year < year]
         winner = str((history.mean() / history.std(ddof=1)).idxmax())
         chosen[year] = winner
@@ -230,6 +230,7 @@ def regress(y: pd.Series, x: pd.DataFrame, lags: int | None = None) -> dict:
         meat += (1 - lag / (lags + 1)) * (cross + cross.T)
     error = np.sqrt(np.diag(inverse @ meat @ inverse) * n / (n - k))
     names = ["alpha", *x.columns]
-    return {"beta": dict(zip(names, beta.tolist())), "t": dict(zip(names, (beta / error).tolist())),
+    return {"beta": dict(zip(names, beta.tolist(), strict=True)),
+            "t": dict(zip(names, (beta / error).tolist(), strict=True)),
             "r2": float(1 - residual @ residual / ((target - target.mean()) @ (target - target.mean()))),
             "n": n, "lags": lags}

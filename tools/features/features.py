@@ -8,12 +8,11 @@ Indicators computed:
   - EMA(20): ema_20
   - Relative volume: bar_volume / 20-bar rolling mean volume
 
-Early rows will have NaN indicators while EWM windows fill (first ~26 bars for MACD,
-first ~14 bars for RSI). Callers should use latest() or check for None values.
+Early MACD and RSI rows are numeric but not yet settled, because the exponential
+averages start from the first bar. Relative volume is None for the first 19 bars.
 """
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 

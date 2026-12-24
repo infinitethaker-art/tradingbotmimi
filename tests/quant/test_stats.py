@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quant import spec, stats
+from quant import stats
 
 
 def series(values, start="2010-01-04"):

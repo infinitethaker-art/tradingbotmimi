@@ -11,7 +11,6 @@ import queue
 import signal
 import sys
 import threading
-import time
 from zoneinfo import ZoneInfo
 
 # Ensure project root is on path
@@ -252,9 +251,6 @@ def _run_session() -> None:
             feed=config.ALPACA_DATA_FEED,
         )
 
-        # Remote smoke-order triggers remain disabled while their protected
-        # execution path has unresolved lifecycle regressions.
-
         # Boot one Loop A thread per symbol — only starts after Loop B is ready
         scanner_threads = []
         for sym in config.WATCHLIST:
@@ -338,6 +334,20 @@ def _next_market_open(now=None) -> datetime.datetime:
     raise RuntimeError("No upcoming exchange session found")
 
 
+def _run_session_or_alert():
+    """A crash must reach a person: the watchdog only runs when started by hand."""
+    try:
+        main()
+    except BaseException as exc:
+        if not _SERVICE_STOP.is_set():
+            logger.critical("Session ended abnormally: %r", exc)
+            try:
+                tg.send_raw(f"Bot stopped unexpectedly: {type(exc).__name__}. Check the log.")
+            except Exception:
+                logger.exception("Crash alert could not be sent")
+        raise
+
+
 def run_forever():
     _validate_runtime()
     _configure_logging()
@@ -350,7 +360,7 @@ def run_forever():
             open_t = market_calendar.market_open_time(now.date())
             close = market_calendar.market_close_time(now.date())
             if open_t <= now < close:
-                main()
+                _run_session_or_alert()
 
         if _SERVICE_STOP.is_set():
             break
