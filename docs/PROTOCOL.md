@@ -78,4 +78,4 @@ After the study, the primary strategy runs unchanged on new data. Each decision 
 
 ## Amendments
 
-None.
+**1. Matched-risk control, 24 December 2026, added after seeing the results.** The rule ran at 4.3% volatility and the control at 6.9%, so H3 could pass simply because the rule held more cash. The report now also shows the control mixed with a fixed share of T-bills so that its full-sample volatility equals the rule's. The share uses hindsight, so this is a diagnostic, not a strategy. No hypothesis, pass mark or verdict changed.

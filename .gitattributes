@@ -1,0 +1,4 @@
+*.jsonl text eol=lf
+results/* text eol=lf
+docs/index.html text eol=lf
+docs/*.svg text eol=lf

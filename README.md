@@ -1,70 +1,58 @@
-# Algorithmic Trading Bot
+# Does trend following beat just holding the portfolio?
 
-A Python trading bot that paper-trades US equities on live market data using a multi-signal engine with built-in risk controls. Built to test whether disciplined, rules-based execution beats discretionary trading, without risking real capital.
+A pre-registered test of a published trend rule on ten ETFs, from 2007 to 2026, after costs. The rules, hypotheses and pass marks were [committed](docs/PROTOCOL.md) before the first run, and every variant is reported.
 
-> **Status:** Paper-trading only, on live market data via Alpaca. Educational / research project. Not financial advice.
+**Not reliably.** The rule cut the worst loss from 20.0% to 10.6%, but about four fifths of that came from holding more cash. Since the rule was published in 2012 its Sharpe ratio is 0.39, against 0.34 for the same portfolio without it. The 95% interval for the gap runs from −0.26 to 0.38.
 
-## What it does
+![Drawdown of the trend rule against the same portfolio without it](docs/drawdown.svg)
 
-- **Multi-signal engine:** combines MACD, RSI and relative-volume signals to generate entry/exit decisions, rather than relying on a single indicator.
-- **Risk management built in:** per-trade position sizing, a daily loss cap that halts trading once hit, stop-loss / take-profit exits, and a manual kill switch to flatten everything and stop.
-- **Live data, simulated fills:** connects to the Alpaca API for real-time price/volume data and routes orders to a paper account, so the strategy runs against real market conditions with zero capital at risk.
-- **Runs unattended:** a scheduler drives the session loop and a separate watchdog process monitors a heartbeat, so a silent failure during market hours is detected rather than missed.
+| 2007 to 2026, after costs | Return a year | Volatility | Sharpe | Worst loss |
+|---|---|---|---|---|
+| Trend rule | 4.4% | 4.3% | 0.64 | −10.6% |
+| Same portfolio, no rule | 4.9% | 6.9% | 0.50 | −20.0% |
+| Same portfolio, cut to equal risk | 3.7% | 4.3% | 0.50 | −12.6% |
+| 60/40 | 8.1% | 11.0% | 0.62 | −32.2% |
+| S&P 500 | 10.7% | 19.6% | 0.54 | −55.2% |
 
-## How it works
+Two of the six tests passed. The full write-up is in [`docs/index.html`](docs/index.html).
 
-1. Pulls live price and volume data for the configured watchlist from Alpaca.
-2. Computes MACD, RSI and relative-volume signals on each update.
-3. Applies the combined signal logic to decide whether to open, hold or close a position.
-4. Checks every prospective order against the risk limits (position size, daily loss cap, open-position and day-trade limits) before it is sent.
-5. Reconciles its internal state against the broker account, and logs every decision and fill for later review.
+## How it guards against fooling itself
 
-## Risk & safety controls
+- **A real control.** Same assets, weights and trading days, with only the signal removed.
+- **No look-ahead.** Decisions use one close and fill at the next. A test rewrites all later prices and checks that earlier results do not move.
+- **Corrections for trying things.** Deflated Sharpe ratio, probability of backtest overfitting over 12,870 splits, Hansen's SPA test and a paired stationary bootstrap.
+- **Checked against published numbers.** The Sharpe statistics reproduce ten worked examples from Bailey and López de Prado.
+- **Checked against other software.** Daily returns match `bt`, and the statistics match `arch` and `statsmodels` (`scripts/crosscheck.py`).
+- **Two price vendors.** They were compared day by day. Each had a dividend error, described in the protocol.
+- **A forward record.** Each new decision goes into a hash-chained ledger before its fill price exists. Simulated money, no broker orders.
 
-| Control | Purpose |
-|---|---|
-| Per-trade position sizing | Caps notional exposure on any single order |
-| Daily loss cap | Halts all trading for the day once a loss threshold is reached |
-| Stop-loss / take-profit | Defines exit levels on every open position |
-| Kill switch | Immediately flattens open positions and halts the bot |
-| Broker reconciliation | Detects and refuses to trade through state/position mismatches |
-| Live-mode guard | Real-money trading stays disabled unless an explicit confirmation flag is set |
+## Run it
 
-## Engineering notes
-
-A research project run with production-style discipline:
-
-- **Paper validates plumbing, not edge.** Paper-trading PnL is treated as a reliability signal, never as proof of a real-money edge.
-- **Backtests use walk-forward validation** and cost modelling (commission + slippage) before any parameter is trusted.
-- A **go-live readiness gate** (a ~90-day paper reliability period plus demonstrated cost-adjusted positive edge) must pass before real capital is ever considered.
-- Deployable to Railway as a long-running worker; operational alerts go out over Telegram.
-
-## Tech
-
-`Python` · `alpaca-py` (Alpaca API, paper) · `pandas` / `numpy` / `pandas-ta` for indicators · `APScheduler` scheduling · `SQLite` trade log · `Telegram` alerts · `Railway` deployment
-
-## Setup
+Python 3.12 or later. The study needs no API key.
 
 ```bash
-# 1. Clone and install
-git clone https://github.com/infinitethaker-art/tradingbotmimi.git
-cd tradingbotmimi
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+python -m quant study     # download data and reproduce results/study.json
+python -m quant report    # rebuild docs/index.html
+python -m quant verify    # check the forward ledger
+pytest -n auto
+```
 
-# 2. Add your Alpaca paper credentials to a .env file
-#    (see .env.example for the full list — never commit .env)
-#    ALPACA_API_KEY=...
-#    ALPACA_SECRET_KEY=...
-#    ALPACA_BASE_URL=https://paper-api.alpaca.markets
+`python -m quant forward` extends the paper record. It needs a free Alpaca key for market data (see `.env.example`).
 
-# 3. Run the scheduler (drives the session loop)
-python scheduler/main.py
-Never commit API keys. Keep them in .env, which is listed in .gitignore.
+## Layout
 
-Disclaimer
-For educational and research purposes only. It runs against an Alpaca paper-trading account and does not place real-money trades. Nothing here is financial advice.
+| Path | Contents |
+|---|---|
+| `quant/` | Specification, data checks, engine, statistics, forward record and report |
+| `docs/` | [Protocol](docs/PROTOCOL.md), report and [post-mortem](docs/POSTMORTEM.md) |
+| `results/`, `forward/` | Saved study results and the paper ledger |
+| `scheduler/`, `tools/`, `research/`, `journal/`, `incidents/` | Version one, a retired intraday bot |
 
-Built by Meet Thaker.
+Version one traded SPY and QQQ intraday on MACD, RSI and volume. It lost money after costs and is retired. The [post-mortem](docs/POSTMORTEM.md) covers why.
 
+## Data and disclaimer
 
-*
+Prices come from Yahoo Finance and Alpaca, bill rates from the US Treasury and factors from the Kenneth French library. Raw data is not redistributed here, and each source has its own terms. Results are simulated. Research and education only, not investment advice.
+
+MIT licence. Built by Meet Thaker.

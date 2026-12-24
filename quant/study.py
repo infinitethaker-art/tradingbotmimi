@@ -33,6 +33,15 @@ def _describe(result: engine.Result) -> dict:
             "average_exposure": float(full["exposure"].mean())}
 
 
+def match_risk(control: engine.Result, primary: engine.Result) -> engine.Result:
+    """The control diluted with T-bills to the primary's volatility (protocol amendment 1)."""
+    share = float(primary.net.std() / control.net.std())
+    daily = control.daily.copy()
+    daily["net"] = share * control.net + (1 - share) * daily["cash"]
+    daily[["turnover", "cost", "exposure"]] *= share
+    return engine.Result(daily, control.weights * share)
+
+
 def attribution(primary: engine.Result, market: data.Market, factors: pd.DataFrame) -> dict:
     """What is left after passive exposure to assets, then to equity style factors?"""
     y = stats.monthly(primary.net) - stats.monthly(primary.daily["cash"])
@@ -60,7 +69,7 @@ def verdicts(r: dict) -> dict[str, bool]:
 
 def compute(market: data.Market, factors: pd.DataFrame) -> tuple[dict, dict[str, pd.DataFrame]]:
     primary, control = engine.run(market, spec.PRIMARY), engine.run(market, spec.CONTROL)
-    named = {"primary": primary, "control": control,
+    named = {"primary": primary, "control": control, "matched": match_risk(control, primary),
              **{k: engine.run_benchmark(market, w) for k, w in spec.BENCHMARKS.items()}}
     variants = {s.name: engine.run(market, s) for s in spec.VARIANTS}
     trials = pd.DataFrame({k: v.excess for k, v in variants.items()})
