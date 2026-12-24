@@ -86,9 +86,13 @@ def test_changing_the_strategy_invalidates_the_record(ledger, monkeypatch):
 def test_restated_prices_are_measured_not_absorbed(ledger):
     market = make_market(days=310)
     entries = forward.read(ledger)
-    assert forward.revisions(entries, market) < 1e-6
+    clean = forward.revisions(entries, market)
+    assert clean["largest_revision_bps"] == 0
+    assert clean["restated_nav"]["primary"] == pytest.approx(entries[-1]["books"]["primary"]["nav"], abs=0.01)
     market.prices.iloc[305:, 4] *= 1.01
-    assert forward.revisions(entries, market) > 1
+    changed = forward.revisions(entries, market)
+    assert changed["largest_revision_bps"] > 1
+    assert changed["restated_nav"]["control"] > clean["restated_nav"]["control"]
 
 
 @pytest.mark.parametrize("now, done, following", [

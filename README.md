@@ -2,7 +2,7 @@
 
 A pre-registered test of a published trend rule on ten ETFs, from 2007 to 2026, after costs. The rules, hypotheses and pass marks were [committed](docs/PROTOCOL.md) before the first run, and every variant is reported.
 
-**Not reliably.** The rule cut the worst loss from 20.0% to 10.6%, but about four fifths of that came from holding more cash. Since the rule was published in 2012 its Sharpe ratio is 0.39, against 0.34 for the same portfolio without it. The 95% interval for the gap runs from −0.26 to 0.38.
+**Not reliably.** The rule cut the worst loss from 20.0% to 10.6%, partly by carrying less risk: the same portfolio diluted with cash to equal volatility lost 12.6%. Since the rule was published in 2012 its Sharpe ratio is 0.39, against 0.34 for the same portfolio without it. The 95% interval for the gap runs from −0.26 to 0.38.
 
 ![Drawdown of the trend rule against the same portfolio without it](docs/drawdown.svg)
 
@@ -14,7 +14,7 @@ A pre-registered test of a published trend rule on ten ETFs, from 2007 to 2026, 
 | 60/40 | 8.1% | 11.0% | 0.62 | −32.2% |
 | S&P 500 | 10.7% | 19.6% | 0.54 | −55.2% |
 
-Two of the six tests passed. The full write-up is in [`docs/index.html`](docs/index.html).
+Two of the six tests passed, and one of those the control passes too. For the full write-up with charts, open `docs/index.html` in a browser.
 
 ## How it guards against fooling itself
 
@@ -22,9 +22,9 @@ Two of the six tests passed. The full write-up is in [`docs/index.html`](docs/in
 - **No look-ahead.** Decisions use one close and fill at the next. A test rewrites all later prices and checks that earlier results do not move.
 - **Corrections for trying things.** Deflated Sharpe ratio, probability of backtest overfitting over 12,870 splits, Hansen's SPA test and a paired stationary bootstrap.
 - **Checked against published numbers.** The Sharpe statistics reproduce ten worked examples from Bailey and López de Prado.
-- **Checked against other software.** Daily returns match `bt`, and the statistics match `arch` and `statsmodels` (`scripts/crosscheck.py`).
+- **Checked against other software.** Daily returns before costs match `bt`, the SPA test agrees with `arch`, and the regression errors match `statsmodels` (`scripts/crosscheck.py`).
 - **Two price vendors.** They were compared day by day. Each had a dividend error, described in the protocol.
-- **A forward record.** Each new decision goes into a hash-chained ledger before its fill price exists. Simulated money, no broker orders.
+- **A forward record.** Each new decision goes into a hash-chained ledger before its fill price exists, or is marked late. Simulated money, no broker orders.
 
 ## Run it
 

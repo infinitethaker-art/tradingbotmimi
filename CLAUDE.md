@@ -11,7 +11,7 @@
 - Report failed hypotheses as plainly as passed ones. The headline is H2: the rule did not reliably beat its control.
 - Yahoo data is for occasional local study runs only, because its terms restrict automated collection. Scheduled jobs use Alpaca market data and US Treasury rates.
 - Commands: `python -m quant study | forward | report | verify`, tests with `pytest -n auto`, lint with `ruff check .`. After any change to results, rebuild the report; tests compare the README table with `results/study.json`.
-- Published drawdowns must sit beside the equal-risk control. About four fifths of the improvement is lower risk.
+- Published drawdowns must sit beside the equal-risk control. The full-sample worst losses fall in different crashes, so don't quote one share of the improvement as "due to lower risk" without naming the episode.
 
 ## Your role
 You are the research, reporting, and orchestration layer.

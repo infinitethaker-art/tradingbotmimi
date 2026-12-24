@@ -1,7 +1,8 @@
 """Forward paper record: simulated money, decisions written before their fill price exists.
 
-``forward/ledger.jsonl`` is append-only. Each line carries the SHA-256 of the line
-before it, so an edited or deleted entry breaks the chain. Accounting goes through the
+``forward/ledger.jsonl`` is append-only. Each line carries the SHA-256 of the line before
+it, so editing an earlier entry breaks the chain. It cannot protect the newest line or stop a
+full rewrite; the pushed git history is what anchors the record. Accounting goes through the
 same ``Book.step`` as the backtest.
 """
 from __future__ import annotations
@@ -140,23 +141,25 @@ def advance(entries: list[dict], market: data.Market, next_session: pd.Timestamp
     return fresh
 
 
-def revisions(entries: list[dict], market: data.Market) -> float:
-    """Largest gap, in bps, between a recorded return and today's vendor data.
+def revisions(entries: list[dict], market: data.Market) -> dict:
+    """Compare the record with today's vendor data; late dividends show up here.
 
-    Late dividend adjustments show up here. The ledger keeps what was known then.
+    The ledger keeps what was known at the time. The restated value is published beside it.
     """
-    worst = 0.0
+    worst, restated = 0.0, {name: START_NAV for name in entries[0]["books"]}
     for before, after in pairwise(entries):
         day = pd.Timestamp(after["date"])
         if day not in market.returns.index:
-            continue
+            raise LedgerError(f"Price history no longer contains {day.date()}")
         for name, saved in before["books"].items():
             book = engine.Book(np.array([saved["weights"][t] for t in spec.TICKERS]))
             if saved["target"] is not None:
                 book.pending = np.array([saved["target"][t] for t in spec.TICKERS])
             row = book.step(market.returns.loc[day].to_numpy(), after["cash_return"], spec.COST_BPS)
             worst = max(worst, abs(row["net"] - after["books"][name]["net"]) * 1e4)
-    return worst
+            restated[name] *= 1 + row["net"]
+    return {"as_of": entries[-1]["date"], "largest_revision_bps": round(worst, 3),
+            "restated_nav": {name: round(nav, 2) for name, nav in restated.items()}}
 
 
 def update(path: Path = LEDGER, now: pd.Timestamp | None = None) -> dict:
@@ -175,5 +178,7 @@ def update(path: Path = LEDGER, now: pd.Timestamp | None = None) -> dict:
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.writelines(_line(entry) + "\n" for entry in fresh)
     everything = read(path)
-    return {"added": len(fresh), "last": everything[-1]["date"], "entries": len(everything),
-            "largest_revision_bps": round(revisions(everything, market), 3)}
+    status = revisions(everything, market)
+    path.with_name("status.json").write_text(json.dumps(status, indent=1, sort_keys=True) + "\n",
+                                             encoding="utf-8", newline="\n")
+    return {"added": len(fresh), "last": everything[-1]["date"], "entries": len(everything), **status}

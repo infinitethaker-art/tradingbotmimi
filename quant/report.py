@@ -78,12 +78,16 @@ def forward_section() -> str:
     rows = [[LABELS[k], f"${last['books'][k]['nav']:,.0f}",
              pct(last["books"][k]["nav"] / forward.START_NAV - 1, 2),
              pct(sum(last["books"][k]["weights"].values()), 0)] for k in forward.books()]
+    status = json.loads(forward.LEDGER.with_name("status.json").read_text(encoding="utf-8"))
+    restated = ", ".join(f"{LABELS[k]} ${status['restated_nav'][k]:,.0f}" for k in forward.books())
     decisions = [e["decision"] for e in entries if e["decision"]]
     sessions = "1 session" if len(entries) == 1 else f"{len(entries)} sessions"
     late = decisions.count("late")
     return (table(["", "Value", "Since start", "In ETFs"], rows, f"Position at the {last['date']} close")
             + f"<p>{sessions} recorded since {entries[0]['date']}, {len(decisions)} "
-            f"rebalancing decision{'s' if len(decisions) != 1 else ''}, {late} recorded late.</p>")
+            f"rebalancing decision{'s' if len(decisions) != 1 else ''}, {late} recorded late. "
+            f"Vendors sometimes add dividends late. On prices as they stood on {status['as_of']}, the values "
+            f"would be: {restated}.</p>")
 
 
 def readme_figure(curves: pd.DataFrame) -> str:
@@ -137,9 +141,11 @@ def page(r: dict, curves: pd.DataFrame) -> str:
         raise RuntimeError("Verdicts changed: rewrite the conclusions in quant/template.html first")
     t, s, w = r["tests"], r["strategies"], r["walk_forward"]
     worst = {k: s[k]["full"]["max_drawdown"] for k in ("primary", "control", "matched")}
-    from_risk = (worst["matched"] - worst["control"]) / (worst["primary"] - worst["control"])
-    if not 0.6 < from_risk < 1:
-        raise RuntimeError("Risk share changed: rewrite the headline in quant/template.html first")
+    episode = r["control_worst_fall"]
+    ranks = {period: 1 + sum(v[period]["sharpe"] > s["primary"][period]["sharpe"]
+                             for v in r["variants"].values()) for period in ("full", "post_publication")}
+    if ranks["full"] != 1 or not 0.3 < episode["share_from_lower_risk"] < 0.6:
+        raise RuntimeError("Results changed: rewrite the text in quant/template.html first")
     gap, passive = t["versus_control_post"], r["attribution"]["passive_assets"]
     variants = []
     for name, row in r["variants"].items():
@@ -168,8 +174,12 @@ def page(r: dict, curves: pd.DataFrame) -> str:
         "first": r["sample"]["first"], "last": r["sample"]["last"],
         "dd_rule": pct(s["primary"]["full"]["max_drawdown"]),
         "dd_control": pct(worst["control"]), "dd_matched": pct(worst["matched"]),
-        "from_risk": pct(from_risk, 0), "loss_2022": pct(r["stress"]["2022 stock-bond sell-off"]["primary"]),
-        "loss_2022_matched": pct(r["stress"]["2022 stock-bond sell-off"]["matched"]),
+        "fall_peak": episode["peak"], "fall_trough": episode["trough"],
+        "fall_rule": pct(episode["returns"]["primary"]), "fall_control": pct(episode["returns"]["control"]),
+        "fall_matched": pct(episode["returns"]["matched"]),
+        "fall_share": pct(episode["share_from_lower_risk"], 0), "rank_post": str(ranks["post_publication"]),
+        "dsr_control": num(t["control_deflated_sharpe"]),
+        "track_post": f"{t['min_track_record_years_post']:.0f}",
         "sr_rule": num(s["primary"]["post_publication"]["sharpe"]),
         "sr_control": num(s["control"]["post_publication"]["sharpe"]),
         "gap": num(gap["estimate"]), "gap_low": num(gap["low"]), "gap_high": num(gap["high"]),
@@ -181,7 +191,7 @@ def page(r: dict, curves: pd.DataFrame) -> str:
         "wf": num(w["sharpe"]), "wf_fixed": num(w["primary_same_days"]),
         "wf_control": num(w["control_same_days"]),
         "r2": pct(passive["r2"], 0), "alpha": pct(passive["beta"]["alpha"], 2),
-        "alpha_t": num(passive["t"]["alpha"]), "track": num(t["min_track_record_years"], 1),
+        "alpha_t": num(passive["t"]["alpha"]),
         "exposure": pct(s["primary"]["average_exposure"], 0),
         "cross": cross_text(r.get("cross_check")),
         "sha": r["sample"]["input_sha256"][:16], "code": r["sample"]["code"],

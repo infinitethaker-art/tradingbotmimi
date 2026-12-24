@@ -42,6 +42,18 @@ def match_risk(control: engine.Result, primary: engine.Result) -> engine.Result:
     return engine.Result(daily, control.weights * share)
 
 
+def worst_fall(named: dict[str, engine.Result]) -> dict:
+    """Every portfolio over the control's own worst fall, so all rows cover one episode."""
+    fall = stats.drawdown(named["control"].net)
+    trough = fall.idxmin()
+    peak = fall.loc[:trough][fall.loc[:trough] == 0].index[-1]
+    held = {k: v.net.loc[peak:trough].iloc[1:] for k, v in named.items()}
+    returns = {k: float((1 + v).prod() - 1) for k, v in held.items()}
+    share = (returns["matched"] - returns["control"]) / (returns["primary"] - returns["control"])
+    return {"peak": str(peak.date()), "trough": str(trough.date()), "returns": returns,
+            "share_from_lower_risk": share}
+
+
 def attribution(primary: engine.Result, market: data.Market, factors: pd.DataFrame) -> dict:
     """What is left after passive exposure to assets, then to equity style factors?"""
     y = stats.monthly(primary.net) - stats.monthly(primary.daily["cash"])
@@ -97,6 +109,11 @@ def compute(market: data.Market, factors: pd.DataFrame) -> tuple[dict, dict[str,
             "deflated_sharpe": stats.deflated_sharpe(primary.excess, per_day.to_numpy()),
             "overfitting": stats.overfitting_probability(trials),
             "superior_ability": stats.superior_ability(trials, control.excess),
+            "control_deflated_sharpe": stats.deflated_sharpe(
+                control.excess, per_day.to_numpy())["probability"],
+            "min_track_record_years_post": stats.min_track_record_days(
+                stats.sharpe(primary.excess.loc[late], annualise=False),
+                *stats.moments(primary.excess.loc[late])) / spec.TRADING_DAYS,
             "min_track_record_years": stats.min_track_record_days(
                 stats.sharpe(primary.excess, annualise=False), skew, kurt) / spec.TRADING_DAYS,
         },
@@ -110,6 +127,7 @@ def compute(market: data.Market, factors: pd.DataFrame) -> tuple[dict, dict[str,
             for bps in spec.COST_GRID_BPS},
         "stress": {name: {k: float((1 + v.net.loc[a:b]).prod() - 1) for k, v in named.items()}
                    for name, (a, b) in spec.STRESS_WINDOWS.items()},
+        "control_worst_fall": worst_fall(named),
         "variant_correlation": float(trials.corr().to_numpy()[np.triu_indices(len(variants), 1)].mean()),
         "attribution": attribution(primary, market, factors),
     }

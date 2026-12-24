@@ -181,6 +181,7 @@ def check(prices: pd.DataFrame, yields: pd.Series) -> list[str]:
 
 
 def fingerprint(prices: pd.DataFrame, yields: pd.Series) -> str:
+    """Identify one download. A later one differs, because each dividend rescales old prices."""
     digest = hashlib.sha256()
     digest.update(prices.to_csv(float_format="%.6f").encode())
     digest.update(yields.to_csv(float_format="%.6f").encode())

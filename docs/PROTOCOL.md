@@ -79,3 +79,7 @@ After the study, the primary strategy runs unchanged on new data. Each decision 
 ## Amendments
 
 **1. Matched-risk control, 24 December 2026, added after seeing the results.** The rule ran at 4.3% volatility and the control at 6.9%, so H3 could pass simply because the rule held more cash. The report now also shows the control mixed with a fixed share of T-bills so that its full-sample volatility equals the rule's. The share uses hindsight, so this is a diagnostic, not a strategy. No hypothesis, pass mark or verdict changed.
+
+**2. Reading the forward record, 24 December 2026.** The "minimum track-record length" above only tests whether the rule beats cash. It is 6.7 years at the full-sample Sharpe ratio and about 18 at the post-publication one. Neither would settle H2, which would take decades at the measured gap. The record is therefore a test of process and honesty, not a verdict on H2. It opened with a one-off mid-month decision on 23 December 2026; all later decisions fall at month ends.
+
+**3. H4 has a weaker null than intended, 24 December 2026.** It tests against cash, not against the control, and the control passes it as well. It is not evidence for the trend rule.

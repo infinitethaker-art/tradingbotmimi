@@ -38,7 +38,7 @@ th:first-child{text-align:left;font-weight:400}
 </head>
 <body>
 <main>
-<h1>Trend following nearly halved the worst loss, mostly by holding more cash.</h1>
+<h1>Trend following softened the crashes but showed no reliable edge.</h1>
 <p class="lede">I tested a published trend rule on ten ETFs covering shares, bonds, property, gold and commodities, from $first to $last, after trading costs. The rules and pass marks were committed to git before the first run. The rule failed the main test: it did not reliably beat the same portfolio held without it.</p>
 <dl>
 <div><dt>Worst loss with the rule</dt><dd><b>$dd_rule</b>against $dd_control without it, or $dd_matched once both carry equal risk</dd></div>
@@ -62,18 +62,18 @@ th:first-child{text-align:left;font-weight:400}
 <p>Since the rule was published in 2012 it has led its control by a Sharpe ratio of $gap. The 95% interval runs from $gap_low to $gap_high, so the data cannot tell a small edge from none.</p>
 <figure><figcaption>Difference in Sharpe ratio, with 95% bootstrap intervals</figcaption><div class="plot" id="intervals"></div></figure>
 <div id="tests">$scoreboard</div>
-<p>The fourth test passed more easily than it should have. The 20 variants are $corr correlated on average, so they behave like far fewer than 20 separate attempts, and the hurdle came out at a Sharpe ratio of only $hurdle. The rule's t-statistic is $tstat, below the 3.0 that <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:29:y:2016:i:1:p:5-68.">Harvey, Liu and Zhu</a> ask of a new finding.</p>
+<p>The fourth test passed more easily than it should have. The 20 variants are $corr correlated on average, so they behave like far fewer than 20 separate attempts, and the hurdle came out at a Sharpe ratio of only $hurdle. The control, which has no signal, scores $dsr_control and passes too, so this test says nothing about trend. The rule's t-statistic is $tstat, below the 3.0 that <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:29:y:2016:i:1:p:5-68.">Harvey, Liu and Zhu</a> ask of a new finding.</p>
 
-<h2>Picking the best variant would have backfired</h2>
-<p>I ran 20 versions and report them all. Splitting history in half $splits ways, the version that looked best in one half landed in the bottom half of the other $pbo of the time. Re-choosing the leader every year earned a Sharpe ratio of $wf, against $wf_fixed for sticking with the original rule and $wf_control for the control.</p>
+<h2>The ranking of variants was mostly noise</h2>
+<p>I ran 20 versions and report them all. The rule chosen in advance happens to rank first of 20 on the full sample and only ${rank_post}th since publication. Splitting history in half $splits ways, the version that looked best in one half landed in the bottom half of the other $pbo of the time. Re-choosing the leader every year earned a Sharpe ratio of $wf, against $wf_fixed for sticking with the original rule and $wf_control for the control.</p>
 <figure><figcaption>Sharpe ratio of every variant</figcaption>
 <div class="key"><span><i class="dot" style="background:var(--c0)"></i>Full sample</span><span><i class="dot" style="background:var(--c1)"></i>Since publication</span></div>
 <div class="plot" id="variants"></div></figure>
 <p class="small">The rule chosen in advance is in bold. For the control, the same two figures are shown in the last row.</p>
 
-<h2>Most of the protection was simply less risk</h2>
-<p>The rule holds a lot of cash, so it ran at lower volatility than its control. Diluting the control with bills until both carried the same risk cuts its worst loss to $dd_matched. That accounts for $from_risk of the improvement, with no trend rule at all. I added this check after seeing the results, and the protocol records it as an amendment.</p>
-<p>The clearest exception is 2022, when shares and bonds fell together. The rule returned $loss_2022, against $loss_2022_matched for the control at equal risk.</p>
+<h2>Part of the protection was simply less risk</h2>
+<p>The rule holds a lot of cash, so it ran at lower volatility than its control. To separate that from timing, I diluted the control with bills until both carried the same risk. Its worst loss fell to $dd_matched, close to the rule's $dd_rule.</p>
+<p>Those two worst losses come from different crashes, though. Over the control's own worst fall, from $fall_peak to $fall_trough, the control returned $fall_control, the diluted control $fall_matched and the rule $fall_rule. There, lower risk explains $fall_share of the gap. The rest is the rule getting out of bonds in 2022, which is one episode. I added this check after seeing the results, and the protocol records it as an amendment.</p>
 $stress
 <figure><figcaption>Growth of $$1, log scale</figcaption>
 <div class="key"><span><i style="background:var(--c0)"></i>Trend rule</span><span><i style="background:var(--c1)"></i>Same portfolio, no rule</span><span><i style="background:var(--c2)"></i>60/40</span><span><i style="background:var(--c3)"></i>S&amp;P 500</span></div>
@@ -84,10 +84,10 @@ $perf_post
 
 <h2>Would better assumptions change the answer?</h2>
 $costs
-<p>$cross The accounting engine was checked against the open-source <code>bt</code> library and matched every daily return. The bootstrap test and regressions match <code>arch</code> and <code>statsmodels</code>.</p>
+<p>$cross Before costs, the accounting engine matches the open-source <code>bt</code> library on every daily return. The SPA test agrees with <code>arch</code> and the regression errors with <code>statsmodels</code>.</p>
 
 <h2>The forward record</h2>
-<p>Every backtest is run by someone who knows how history went. So the rule now runs on new data with simulated money, and each decision is written to a hash-chained file before its fill price exists. At the backtest's Sharpe ratio it needs about $track years before the result means anything.</p>
+<p>Every backtest is run by someone who knows how history went. So the rule now runs on new data with simulated money, and each decision is written to a hash-chained file before its fill price exists. This tests the process more than the strategy. At the Sharpe ratio since 2012, it would take about $track_post years just to show that the rule beats cash. The record opened with a one-off mid-month purchase on 23 December 2026, and every later decision falls at a month end.</p>
 $forward
 
 <h2>What came before</h2>
@@ -98,6 +98,7 @@ $forward
 <li>These ETFs were chosen knowing they survived. That flatters every row, including the control.</li>
 <li>Fourteen years can detect a large edge, not a small one. Failing the test is not proof that trend is worthless.</li>
 <li>The published evidence trades dozens of futures both long and short. Ten long-only ETFs are a weaker version.</li>
+<li>The protocol was committed 14 minutes before the results, by local git timestamps. That shows the order I worked in, but no third party witnessed it.</li>
 <li>Flat costs understate bad days, and tax and currency are ignored.</li>
 </ul>
 <p class="small">Method: <a href="https://github.com/infinitethaker-art/tradingbotmimi/blob/main/docs/PROTOCOL.md">protocol</a> and <a href="https://github.com/infinitethaker-art/tradingbotmimi">code</a>. Input fingerprint $sha, code $code. Prices from Yahoo and Alpaca, bill rates from the US Treasury, factors from Kenneth French. Simulated results. Not investment advice. Meet Thaker.</p>
