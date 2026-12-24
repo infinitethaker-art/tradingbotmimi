@@ -14,7 +14,7 @@ Sunday morning, or Friday after close. Budget 30–45 minutes.
    SELECT
      date(timestamp) as day,
      COUNT(*) as signals,
-     SUM(CASE WHEN disposition='PAPER' THEN 1 ELSE 0 END) as taken,
+     SUM(CASE WHEN disposition='SUBMITTED' THEN 1 ELSE 0 END) as taken,
      SUM(CASE WHEN disposition='REJECTED' THEN 1 ELSE 0 END) as rejected
    FROM signal_events
    WHERE timestamp >= date('now', '-7 days')

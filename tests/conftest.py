@@ -22,7 +22,7 @@ _TEST_ENV = {
     "STOP_LOSS_PCT": "0.02", "TAKE_PROFIT_PCT": "0.04",
     "RSI_LOW": "35", "RSI_HIGH": "65", "MIN_RELATIVE_VOLUME": "1.2",
     "TRADE_START_OFFSET_MIN": "15", "TRADE_END_OFFSET_MIN": "30",
-    "SMOKE_TEST_MODE": "false", "ENABLE_SCAN_LOGS": "false",
+    "ENABLE_SCAN_LOGS": "false",
 }
 os.environ.update(_TEST_ENV)
 

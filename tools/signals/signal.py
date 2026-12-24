@@ -2,9 +2,11 @@
 MACD + RSI crossover signal engine.
 
 Signal logic (LONG only in Phase 1):
-  ENTER_LONG:
-    - MACD line crosses above signal line (hist goes from negative/zero to positive)
-    - RSI(14) is between RSI_LOW and RSI_HIGH at crossover time
+  ENTER_LONG (either trigger, plus both filters):
+    - Trigger 1: MACD line crosses above signal line (hist goes from negative/zero to positive)
+    - Trigger 2: hist is already positive and grew by more than 5% on this bar
+    - Filter: RSI(14) is between RSI_LOW and RSI_HIGH
+    - Filter: relative volume is at least MIN_RELATIVE_VOLUME
 
   EXIT_LONG:
     - MACD hist crosses from positive to negative/zero (MACD line drops below signal)
@@ -158,7 +160,8 @@ def evaluate(
     if config.ENABLE_SCAN_LOGS:
         spread = quote.get("spread_pct")
         spread_str = f"{spread:.3f}%" if spread is not None else "N/A"
-        macd_sym = "OK" if macd_cross else f"NO({prev_hist:+.4f}->{curr_hist:+.4f})"
+        macd_sym = ("CROSS" if macd_cross else "MOMENTUM" if macd_momentum
+                    else f"NO({prev_hist}->{curr_hist:+.4f})")
         rsi_sym = "OK" if rsi_ok else (
             f"NO({rsi:.1f} {'HIGH' if rsi is not None and rsi > config.RSI_HIGH else 'LOW'})"
             if rsi is not None else "NO(N/A)"

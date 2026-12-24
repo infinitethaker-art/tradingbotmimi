@@ -34,7 +34,7 @@ Can also be run manually.
    - Write a short note to `incidents/YYYY-MM-DD.md` if anything unusual happened
 
 7. Verify heartbeat was active all session
-   - Check `db/bot.log` for any gaps in heartbeat writes
+   - Check that `db/heartbeat.txt` was updated up to the close. Beats are not written to `bot.log`
 
 ## Output
 - Clean position state (0 open positions)

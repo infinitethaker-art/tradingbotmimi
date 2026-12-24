@@ -18,9 +18,9 @@ Prepare for the trading day before market open.
    - Run: `python -c "import config; config.validate(); print('Config OK')"`
    - Open Alpaca paper dashboard and confirm: balance, open positions, open orders
 
-3. Check day trade count
-   - API: `GET /v2/account` → read `daytrade_count`
-   - If count >= 2: note that new entries will be blocked today. Review manually.
+3. Check the entry throttle
+   - The bot counts filled entries over the last five sessions; Alpaca no longer reports a day-trade count
+   - At `MAX_DAYTRADE_COUNT` (default 2), new entries are blocked. Review manually.
 
 4. Review overnight news for watchlist symbols
    - Open Alpaca dashboard → News tab → filter last 12 hours for each symbol
@@ -40,6 +40,6 @@ Prepare for the trading day before market open.
 - Bot is running, heartbeat is live, watchdog is active
 
 ## Edge cases
-- Market closed today: bot exits cleanly, sends "Market closed" Telegram
+- Market closed today: the scheduler logs the next session and sleeps. No Telegram is sent
 - Early close detected: bot uses dynamic close time — no manual action needed
 - Alpaca API error on startup: bot exits with error log — fix credentials and restart

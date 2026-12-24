@@ -6,6 +6,8 @@
 !config.py
 !scheduler/
 !scheduler/**
+!quant/
+!quant/**
 !tools/
 !tools/**
 !tests/

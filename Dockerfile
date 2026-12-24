@@ -8,6 +8,7 @@ COPY requirements.txt requirements-dev.txt requirements-constraints.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-dev.txt
 
 COPY config.py ./
+COPY quant/ quant/
 COPY scheduler/ scheduler/
 COPY tools/ tools/
 COPY tests/ tests/
