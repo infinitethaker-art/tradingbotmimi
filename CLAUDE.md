@@ -1,4 +1,17 @@
-# Trading Bot — Agent Rules
+# Systematic ETF study and retired trading bot — Agent Rules
+
+## Two versions live here
+- **Version two (current):** `quant/`, a pre-registered study of trend following on ten ETFs plus a simulated forward record. Start with `README.md`, then `docs/PROTOCOL.md`. It has no broker client and must never get one.
+- **Version one (retired 2026-12-24):** the intraday bot in `scheduler/` and `tools/`. It lost money after costs. Read `docs/POSTMORTEM.md` before touching it. The rules below on orders, risk and incidents apply to it.
+- **The project must cost nothing.** Meet decided this on 2026-12-24: no paid hosting, data or services.
+
+## Rules for version two
+- Never edit `docs/PROTOCOL.md` above "Amendments", or change `quant/spec.py`, to improve a result. A new idea is a new study with its own protocol, committed before it is run.
+- Never edit or delete lines in `forward/ledger.jsonl`. It is hash-chained and append-only.
+- Report failed hypotheses as plainly as passed ones. The headline is H2: the rule did not reliably beat its control.
+- Yahoo data is for occasional local study runs only, because its terms restrict automated collection. Scheduled jobs use Alpaca market data and US Treasury rates.
+- Commands: `python -m quant study | forward | report | verify`, tests with `pytest -n auto`, lint with `ruff check .`. After any change to results, rebuild the report; tests compare the README table with `results/study.json`.
+- Published drawdowns must sit beside the equal-risk control. About four fifths of the improvement is lower risk.
 
 ## Your role
 You are the research, reporting, and orchestration layer.
@@ -35,7 +48,7 @@ You are NOT the execution layer. Orders go through deterministic Python tools on
 
 ## Incident response
 
-**Nothing is deployed right now.** The Railway trial expired (found 2026-09-14), so a silent bot is expected until Meet pays for hosting. To resume paper trading, follow `research/notebooks/2026-09-14_deployment_recovery.md`. The rest of this section applies once it is running again.
+**The bot is retired and nothing is deployed.** A silent bot is expected. The Railway trial expired (found 2026-09-14), Meet chose not to pay, and `railway.toml` and `Procfile` were removed on 2026-12-24. The old trade history is still on the Railway volume. Fix the two known defects in `docs/POSTMORTEM.md` before the bot ever runs again. The rest of this section applies only if it does.
 
 **The deployed bot runs on Railway, not locally.** When diagnosing live behaviour, the Railway logs, Railway service variables and the database on the Railway volume (`/app/db`) are authoritative. Local `db/` (`trades.db`, `bot.log`, `heartbeat.txt`) and local `.env` are development state that has diverged from production before. Never infer live configuration or live incident state from them.
 

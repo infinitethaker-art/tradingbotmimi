@@ -75,9 +75,9 @@ def forward_section() -> str:
     if not entries:
         return "<p>The forward record has not started.</p>"
     last = entries[-1]
-    rows = [[{"primary": "Trend rule", "control": "Same portfolio, no rule"}.get(k, k),
-             f"${b['nav']:,.0f}", pct(b["nav"] / forward.START_NAV - 1, 2),
-             pct(sum(b["weights"].values()), 0)] for k, b in last["books"].items()]
+    rows = [[LABELS[k], f"${last['books'][k]['nav']:,.0f}",
+             pct(last["books"][k]["nav"] / forward.START_NAV - 1, 2),
+             pct(sum(last["books"][k]["weights"].values()), 0)] for k in forward.books()]
     decisions = [e["decision"] for e in entries if e["decision"]]
     sessions = "1 session" if len(entries) == 1 else f"{len(entries)} sessions"
     late = decisions.count("late")
