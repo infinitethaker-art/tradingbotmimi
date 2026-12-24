@@ -44,6 +44,18 @@
    }
   }
  },
+ "control_worst_fall": {
+  "peak": "2021-11-09",
+  "returns": {
+   "60/40": -0.194431328674458,
+   "SPY": -0.206343007319032,
+   "control": -0.19997398262210564,
+   "matched": -0.1255802756286163,
+   "primary": -0.02683868591196059
+  },
+  "share_from_lower_risk": 0.4296853871341774,
+  "trough": "2022-10-20"
+ },
  "costs": {
   "0": {
    "control": 0.5019235154782075,
@@ -83,7 +95,7 @@
   }
  },
  "sample": {
-  "code": "f079441",
+  "code": "9e5117d",
   "data_notes": [
    "Cash yield carried forward on 39 sessions"
   ],
@@ -284,12 +296,14 @@
   }
  },
  "tests": {
+  "control_deflated_sharpe": 0.9621888260939386,
   "deflated_sharpe": {
    "hurdle_annual": 0.09336131299990592,
    "probability": 0.9922599697515023,
    "trials": 20
   },
   "min_track_record_years": 6.655300978615529,
+  "min_track_record_years_post": 17.905254815185774,
   "overfitting": {
    "pbo": 0.8572649572649572,
    "splits": 12870,

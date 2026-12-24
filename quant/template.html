@@ -73,7 +73,7 @@ th:first-child{text-align:left;font-weight:400}
 
 <h2>Part of the protection was simply less risk</h2>
 <p>The rule holds a lot of cash, so it ran at lower volatility than its control. To separate that from timing, I diluted the control with bills until both carried the same risk. Its worst loss fell to $dd_matched, close to the rule's $dd_rule.</p>
-<p>Those two worst losses come from different crashes, though. Over the control's own worst fall, from $fall_peak to $fall_trough, the control returned $fall_control, the diluted control $fall_matched and the rule $fall_rule. There, lower risk explains $fall_share of the gap. The rest is the rule getting out of bonds in 2022, which is one episode. I added this check after seeing the results, and the protocol records it as an amendment.</p>
+<p>Those two worst losses come from different crashes, though. Over the control's own worst fall, from $fall_peak to $fall_trough, the control returned $fall_control, the diluted control $fall_matched and the rule $fall_rule. There, lower risk explains $fall_share of the gap. The rest is the rule moving almost entirely into bills as bonds and shares fell together in 2022, which is one episode. I added this check after seeing the results, and the protocol records it as an amendment.</p>
 $stress
 <figure><figcaption>Growth of $$1, log scale</figcaption>
 <div class="key"><span><i style="background:var(--c0)"></i>Trend rule</span><span><i style="background:var(--c1)"></i>Same portfolio, no rule</span><span><i style="background:var(--c2)"></i>60/40</span><span><i style="background:var(--c3)"></i>S&amp;P 500</span></div>
@@ -98,7 +98,7 @@ $forward
 <li>These ETFs were chosen knowing they survived. That flatters every row, including the control.</li>
 <li>Fourteen years can detect a large edge, not a small one. Failing the test is not proof that trend is worthless.</li>
 <li>The published evidence trades dozens of futures both long and short. Ten long-only ETFs are a weaker version.</li>
-<li>The protocol was committed 14 minutes before the results, by local git timestamps. That shows the order I worked in, but no third party witnessed it.</li>
+<li>The protocol was committed 14 minutes before the results, by local git timestamps, and the prices were already downloaded by then. That shows the order I worked in, but no third party witnessed it.</li>
 <li>Flat costs understate bad days, and tax and currency are ignored.</li>
 </ul>
 <p class="small">Method: <a href="https://github.com/infinitethaker-art/tradingbotmimi/blob/main/docs/PROTOCOL.md">protocol</a> and <a href="https://github.com/infinitethaker-art/tradingbotmimi">code</a>. Input fingerprint $sha, code $code. Prices from Yahoo and Alpaca, bill rates from the US Treasury, factors from Kenneth French. Simulated results. Not investment advice. Meet Thaker.</p>
