@@ -1,9 +1,9 @@
 {
- "as_of": "2026-12-23",
+ "as_of": "2026-12-24",
  "largest_revision_bps": 0.0,
  "restated_nav": {
-  "60/40": 100000.0,
-  "control": 100000.0,
-  "primary": 100000.0
+  "60/40": 99967.5,
+  "control": 99967.5,
+  "primary": 99999.42
  }
 }
